@@ -12,7 +12,7 @@ module c2c_srf_peer_checker #(
   reg clk = 0;
   always #5 clk = ~clk;
   reg rst_n = 0, tx_valid = 0, cmd_valid = 0;
-  reg [2:0] tx_stream = 0, cmd_stream = 0;
+  reg [4:0] tx_stream = 0, cmd_stream = 0;
   reg [IV-1:0] source_inject_valid = '0;
   reg [IV*64-1:0] source_inject_data = '0;
   wire [SV-1:0] source_valid, destination_valid;
@@ -73,7 +73,7 @@ module c2c_srf_peer_checker #(
   integer gathered, received, paired, delivered, wait_cycles, first_ready;
   integer overlap_seen, command_wait, vector_wait;
   reg held_command;
-  reg [2:0] held_stream;
+  reg [4:0] held_stream;
   reg [SV-1:0] expected_source, expected_destination, next_destination;
   reg [SV*64-1:0] expected_source_data, expected_destination_data, next_destination_data;
   reg [IV-1:0] expected_consume, expected_inject, previous_inject;
@@ -166,6 +166,7 @@ module c2c_srf_peer_checker #(
           if (p_visible[id]>=0 && cycle_no==p_visible[id]+t+1) begin
             ix=state_index(1,13,t,receive_stream[id]);
             check(destination_valid[ix] && destination_data[ix*64 +: 64]===segment(id,t), "destination segment commit");
+            if(seed==64) $display("MATCH dir=RX edge=%0d tile=%0d data=%016h",cycle_no,t,destination_data[ix*64+:64]);
             d_cycle[id][t]=cycle_no; delivered=delivered+1;
           end
       if (count==4 && mode==0 && d_cycle[3][0]==cycle_no) begin
@@ -188,6 +189,7 @@ module c2c_srf_peer_checker #(
       for (id=0; id<count; id=id+1) begin
         t=n-send_at[id];
         if (t>=0 && t<4) begin
+          if(seed==64) $display("MATCH dir=TX edge=%0d tile=%0d data=%016h",cycle_no,t,dut.tx_tile_data[t*64+:64]);
           check(dut.tx_tile_data[t*64 +: 64]===segment(id,t), "TX tile data");
           check(dut.u_tx_adapter.tile_stream_idx_o[t*5 +: 5]===send_stream[id][4:0], "per-tile TX selector");
         end
@@ -298,6 +300,7 @@ module c2c_srf_peer_checker #(
     if (FULL_SUITE) begin
       $display("C2C_SRF_PEER_STREAM_REMAP PASS");
       seed=49; send_stream[0]=2; receive_stream[0]=7; run_case();
+      seed=64; send_stream[0]=31; receive_stream[0]=19; run_case();
       $display("C2C_SRF_PEER_SINGLE PASS");
       count=4; seed=83;
       send_at[0]=0; send_at[1]=1; send_at[2]=2; send_at[3]=3;
@@ -316,7 +319,7 @@ module c2c_srf_peer_checker #(
       count=4; seed=187; mode=3;
       send_at[0]=0; send_at[1]=1; send_at[2]=3; send_at[3]=4;
       send_stream[0]=3; send_stream[1]=6; send_stream[2]=7; send_stream[3]=1;
-      receive_stream[0]=5; receive_stream[1]=2; receive_stream[2]=0; receive_stream[3]=7;
+      receive_stream[0]=5; receive_stream[1]=19; receive_stream[2]=0; receive_stream[3]=31;
       run_case();
       $display("C2C_SRF_PEER_BUBBLE PASS");
       count=1; seed=211; mode=0; send_at[0]=0;

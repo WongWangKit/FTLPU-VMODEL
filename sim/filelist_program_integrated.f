@@ -149,4 +149,7 @@ rtl/vxm/lpu_vxm_stream_bridge.sv
 rtl/vxm/lpu_vxm_slice.sv
 rtl/vxm/lpu_vxm_subsystem.sv
 rtl/core/lpu_fu_subsystem_cluster.sv
+rtl/c2c_native/c2c_rx_ready_fifo.sv
+rtl/integration/lpu_peer_native_port.sv
+rtl/integration/lpu_peer_program.sv
 rtl/lpu_top.sv

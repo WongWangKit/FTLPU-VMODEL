@@ -15,7 +15,7 @@ module lpu_c2c_rx_srf_integration #(
   input logic peer_vector_valid_i,
   input logic [255:0] peer_vector_payload_i,
   input logic rx_cmd_valid_i,
-  input logic [2:0] rx_cmd_stream_index_i,
+  input logic [4:0] rx_cmd_stream_index_i,
   output logic rx_cmd_pop_o,
   output logic rx_ready_full_o,
   output logic rx_ready_empty_o,

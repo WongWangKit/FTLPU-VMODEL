@@ -1,19 +1,25 @@
 `timescale 1ns/1ps
 module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,parameter bit BG_TEST=0,FORMAL_PROJECTION=0,
- parameter integer PRODUCT_ROWS=0,PRODUCT_COLUMNS=52);
+ parameter bit PEER_TEST=0,PEER_FULL=PEER_TEST,PEER_SIDE=0, parameter integer PEER_DELAY=0, PRODUCT_ROWS=0,PRODUCT_COLUMNS=52, parameter bit PAIR_NODE=0)(
+ input wire pair_clk_i,pair_valid_i,pair_ready_i,pair_quiet_i,pair_arm_i,
+ input wire [V*8-1:0] pair_data_i,output wire pair_valid_o,pair_ready_o,output wire [V*8-1:0] pair_data_o);
  import lpu_program_load_pkg::*;
  localparam W=8*V,N=21, SRC=4096-2*V,DST=16384-V;
- bit clk_i=0,rst_ni=0;always #5 clk_i=~clk_i;
+ bit local_clk=0,rst_ni=0;
+ wire clk_i=PAIR_NODE?pair_clk_i:local_clk;
+ if(!PAIR_NODE)always #5 local_clk=~local_clk;
  logic dv,dr,store,hem,done,err,busy,isolate,ack,fault,progready,pgstart,pgack,pgdone;
  logic [14:0] row;logic [6:0] bank;logic [2:0] lane;logic [31:0] tag,rtag,count,stride;
  logic [63:0] addr,araddr,awaddr;logic [7:0] arid,arlen,awid,awlen,rid,bid;
  logic [2:0] arsize,awsize;logic [1:0] arb,awb,rresp,bresp;
  logic arv,arr,awv,awr,wv,wr,wl,bv,br,rv,rr,rl;logic [W-1:0] wd,rd;logic [V-1:0] ws;
- logic cmdv,cmdr,ldv,ldr;logic [2:0] op;logic [(FORMAL_PROJECTION?7:3)-1:0] idx;logic reload,reloaded;bit cancel=0,stall_ar=0;logic cancel_ready;
+ logic cmdv,cmdr,ldv,ldr;logic [2:0] op;logic [(FORMAL_PROJECTION?7:(PEER_TEST?5:3))-1:0] idx;logic reload,reloaded;bit cancel=0,stall_ar=0;logic cancel_ready;
  logic [7:0] form_q,form_ncmd;logic [3:0] form_kind;logic [31:0] form_size,form_words;logic [63:0] form_src;
  logic [543:0] form_word;
  bit page_last=0,part=0,load_rec=0,cfg=0;
  integer mode=0;
+ wire t4_mode=PEER_TEST && (mode>=42 && mode<=49);
+ wire native_files=t4_mode || PAIR_NODE;
  integer p0_read_src=0;
  bit hold_bid1=0;
  bit p0_end_only=0;
@@ -60,11 +66,19 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
  logic [63:0] ixaddr;logic [31:0] ixlimit,eword;logic [9:0] eid;
  wire ecfg,erdy,edone,efail;
  logic [31:0] file_streams;
- lpu_top #(.LEGACY_MXM(1),.ENABLE_QCTL(PAGE_TEST),.PROGRAM_COMMAND_DEPTH(FORMAL_PROJECTION?128:8),
+ bit pcmd=0,psend=0,prx=0,ptready=0,pack=0,pquiet=1;bit [14:0] prow=3;bit [4:0] psr=31;
+ wire pready,pbusy,pdone,perror,prready,pcredit,ptvalid;wire [2:0] plane;wire [4:0] pout_sr;
+ logic [W-1:0] pin;wire [W-1:0] pout;
+ lpu_top #(.PRODUCT_PROFILE(PEER_FULL),.ENABLE_PEER(PEER_TEST),.LEGACY_MXM(!PEER_FULL),.ENABLE_QCTL(PAGE_TEST),.PROGRAM_COMMAND_DEPTH(PEER_TEST?32:(FORMAL_PROJECTION?128:8)),
     .PROGRAM_MEM_IMEM_DEPTH(PRODUCT_ROWS?lpu_pkg::dma_mixed_mem_imem_depth(V):8),
     .PROGRAM_MXM_IMEM_DEPTH(PRODUCT_ROWS?lpu_pkg::dma_mixed_mxm_imem_depth(V):8),
-    .T(V/8),.MEM_DEPTH_ROWS(PRODUCT_ROWS?0:64),.ACTIVE_MEM_COLUMNS(PRODUCT_ROWS?PRODUCT_COLUMNS:(FORMAL_PROJECTION?52:(BG_TEST?8:4))),.ENABLE_STATIC_WEIGHTS(BG_TEST),.ENABLE_SXM_VXM_EXECUTION(0),
-    .PROGRAM_ACTIVE_CONTEXTS(FORMAL_PROJECTION?4:2),.MXM_ACCUMULATOR_BLOCK_COUNT(FORMAL_PROJECTION?lpu_pkg::MXM_ACCUMULATOR_BLOCK_COUNT:1)) dut (
+    .T(V/8),.MEM_DEPTH_ROWS(PRODUCT_ROWS?0:64),.ACTIVE_MEM_COLUMNS(PRODUCT_ROWS?PRODUCT_COLUMNS:(FORMAL_PROJECTION?52:(BG_TEST?8:4))),.ENABLE_STATIC_WEIGHTS(BG_TEST),.ENABLE_SXM_VXM_EXECUTION(PEER_FULL),
+    .PROGRAM_ACTIVE_CONTEXTS((PEER_TEST||FORMAL_PROJECTION)?4:2),.MXM_ACCUMULATOR_BLOCK_COUNT((PEER_TEST||FORMAL_PROJECTION)?lpu_pkg::MXM_ACCUMULATOR_BLOCK_COUNT:1)) dut (
+    .peer_program_rx_arm_i(PAIR_NODE && pair_arm_i),.peer_link_drained_i(PAIR_NODE?pair_quiet_i:pquiet),.peer_cmd_valid_i(pcmd),.peer_cmd_ready_o(pready),.peer_send_i(psend),.peer_hem_i(PEER_SIDE),
+    .peer_bank_i(7'd2),.peer_row_i(prow),.peer_lane_i(3'd5),.peer_sr_i(psr),
+    .peer_busy_o(pbusy),.peer_result_o(pdone),.peer_error_o(perror),.peer_result_ready_i(pack),
+    .peer_result_lane_o(plane),.peer_result_sr_o(pout_sr),.peer_rx_valid_i(PAIR_NODE?pair_valid_i:prx),.peer_rx_data_i(PAIR_NODE?pair_data_i:pin),
+    .peer_rx_ready_o(prready),.peer_rx_credit_o(pcredit),.peer_tx_data_o(pout),.peer_tx_valid_o(ptvalid),.peer_tx_ready_i(PAIR_NODE?pair_ready_i:ptready),
     .clk_i,.rst_ni,.dma_page_last_i(page_last),.dma_page_generation_i(desc_gen),
     .dma_indexed_i(ixload),.dma_index_addr_i(ixaddr),.dma_row_limit_i(ixlimit),
     .expert_clear_i(eclear),.expert_word_valid_i(ewr),.expert_word_i(eword),
@@ -92,13 +106,13 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
     .program_cancel_valid_i(cancel),.program_cancel_ready_o(cancel_ready),.program_reset_i(reload),.program_reload_ack_o(reloaded),.program_start_request_i(pgstart),
     .program_start_ack_o(pgack),.program_ready_o(progready),.program_done_o(pgdone),.program_fault_o(fault),
     .program_dependencies_ready_i(1'b1),.program_command_write_valid_i(cmdv),.program_command_write_ready_o(cmdr),
-    .program_command_write_address_i(idx),.program_command_write_opcode_i(op),.program_command_write_source_address_i(FORMAL_PROJECTION?form_src:64'h8005),
-    .program_command_write_byte_count_i(FORMAL_PROJECTION?form_size:48),.program_command_write_target_kind_i(FORMAL_PROJECTION?form_kind:PROGRAM_TARGET_MEM),
-    .program_command_write_global_queue_id_i(FORMAL_PROJECTION?form_q:8'(read_b_image)),.program_command_write_format_i(FORMAL_PROJECTION && form_kind!=0?PROGRAM_FORMAT_128:PROGRAM_FORMAT_96),
-    .program_command_write_encoding_mode_i(0),.program_command_write_imem_base_address_i(0),
+    .program_command_write_address_i(idx),.program_command_write_opcode_i(op),.program_command_write_source_address_i((FORMAL_PROJECTION || native_files)?form_src:64'h8005),
+    .program_command_write_byte_count_i((FORMAL_PROJECTION || native_files)?form_size:48),.program_command_write_target_kind_i((FORMAL_PROJECTION || native_files)?form_kind:PROGRAM_TARGET_MEM),
+    .program_command_write_global_queue_id_i((FORMAL_PROJECTION || native_files)?form_q:8'(read_b_image)),.program_command_write_format_i(FORMAL_PROJECTION && form_kind!=0?PROGRAM_FORMAT_128:PROGRAM_FORMAT_96),
+    .program_command_write_encoding_mode_i(native_files?PROGRAM_ENCODING_NATIVE:0),.program_command_write_imem_base_address_i(0),
     .program_command_write_image_first_i(1'b1),.program_command_write_image_last_i(1'b1),
-    .program_command_write_expected_word_count_i(FORMAL_PROJECTION?form_words:4),.program_command_write_jump_address_i(0),
-    .program_load_start_valid_i(ldv),.program_load_start_ready_o(ldr),.program_load_start_command_count_i(FORMAL_PROJECTION?form_ncmd:(p0_end_only?1:4)),
+    .program_command_write_expected_word_count_i((FORMAL_PROJECTION || native_files)?form_words:4),.program_command_write_jump_address_i(0),
+    .program_load_start_valid_i(ldv),.program_load_start_ready_o(ldr),.program_load_start_command_count_i((FORMAL_PROJECTION || native_files)?form_ncmd:(p0_end_only?1:4)),
     .qctl_load_mode_i(cfg),.qctl_partition_valid_i(part),.qctl_partition_ready_o(part_ready),
     .qctl_partition_queue_i(FORMAL_PROJECTION?4:(mode==17?1:0)),.qctl_partition_base_i(0),.qctl_partition_count_i(1),.qctl_partition_generation_i(64'd11),
     .qctl_load_valid_i(load_rec),.qctl_load_ready_o(rec_ready),.qctl_load_address_i(0),
@@ -110,6 +124,7 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
     .qctl_notify_ready_i('0),.qctl_mem_packet_retired_i('0),.mem_east_edge_valid_i('0),.mem_east_edge_data_i('0),
     .mem_west_edge_valid_i('0),.mem_west_edge_data_i('0));
 
+ assign pair_valid_o=ptvalid;assign pair_data_o=pout;assign pair_ready_o=prready;
  typedef struct packed {logic [31:0] a;logic [8:0] n;logic [7:0] id;} burst_t;
  typedef struct packed {logic [W-1:0] data;logic last;} w_t;
  burst_t pq[$],dq[8][$],aq[$],x; w_t wq[$],y;logic [7:0] bids[$];
@@ -159,7 +174,7 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
    end
    if((!rv||rr) && !hold_r)begin
      rv<=0;
-     if(t%5!=0 && (pq.size()||qbeats))begin
+     if(t%5!=0 && (!(PEER_TEST && PEER_DELAY!=0) || t%4!=1) && (pq.size()||qbeats))begin
        bit prog;int pick;prog=pq.size() && (!qbeats || (t%3==1));
        pick=1;for(int k=1;k<=7;k++)if(dq[k].size())pick=k;
        x=prog?pq[0]:dq[pick][0];rid<=x.id;rresp<=0;rl<=x.n==1;
@@ -206,6 +221,10 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
    end
    wire rv_a=dut.u_fu_subsystems.gen_hemisphere[0].u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[0].u_slice.gen_bank[0].u_logical_bank.gen_leaf[tile].u_leaf.read_valid_o;
    wire [63:0] rd_a=dut.u_fu_subsystems.gen_hemisphere[0].u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[0].u_slice.gen_bank[0].u_logical_bank.gen_leaf[tile].u_leaf.read_data_o;
+   always @(negedge clk_i)if(mode==41 && rv_a && !busy)begin
+     for(int b=0;b<8;b++)if(rd_a[8*b+:8]!==mem[SRC+8*tile+b])$fatal(1,"native compute read corrupted");
+     if(tile==V/8-1)overlap_return=1;
+   end
    always @(negedge clk_i)if(mode==16 && hold_r && dut.bg_active && rv_a)begin
       for(int b=0;b<8;b++)if(rd_a[8*b+:8]!==mem[4096+3*V+8*tile+b])$fatal(1,"active A data changed");
       if(tile==V/8-1)overlap_return=1;
@@ -226,6 +245,222 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
      end
    end
  end
+ integer ptiles=0,preturns=0,pcredits=0,pfires=0;
+ if(PEER_TEST) begin: gen_peer_checks
+   wire [(V/8)*32-1:0] wvalid=dut.u_fu_subsystems.gen_hemisphere[PEER_SIDE].u_mem_subsystem.u_mem_wave.west_valid;
+   always @(posedge clk_i) if(rst_ni && (mode==40 || mode==41))begin
+     if(t==10 || t==24 || t==100 || (pcmd && pready) || (dv && dr))
+       $display("OWNER t=%0d ldr=%b ctrl=%b admit=%b drain=%b startwait=%b running=%b programfault=%b code=%h data_en=%b chan_ready=%b owner=%b page=%b%b legal=%b isolated=%b active=%b res=%b src=%h",t,ldr,dut.control_load_ready,dut.admit_epoch,dut.endpoint_execution_drained,dut.start_wait,dut.program_running_o,fault,dut.program_fault_code_o,dut.u_data.enable_i,dut.ch_ready,pbusy,dut.page_pending,dut.page_armed,dut.ordinary_ok,dut.dma_isolated_o,dut.u_data.active,dut.result_v,addr);
+     if(t>512)$fatal(1,"Peer timeout ldr=%b DMA=%b permit=%b pgfault=%b pbusy=%b epoch=%b",ldr,dr,pready,fault,pbusy,dut.admit_epoch);
+     if(pcmd||dv||pbusy||pcredit||(dut.peer_req && dut.native_mem_ready)||
+        (dut.native_ret && pbusy)||ptvalid||pdone||(pbusy && |wvalid))
+       $display("PEER edge=%0d pcmd=%b grant=%b dma=%b dg=%b wave=%b credit=%b west=%h ret=%b tx=%b result=%b",t,pcmd,pcmd&&pready,dv,dv&&dr,dut.peer_req&&dut.native_mem_ready,pcredit,wvalid,dut.native_ret&&pbusy,ptvalid,pdone);
+     if(pbusy && (dr && dv || pgack || reloaded))$fatal(1,"owner preempted");
+     if(pcredit)begin pcredits++;if(pdone)$fatal(1,"credit is not completion");end
+     if(dut.peer_req && dut.native_mem_ready)pfires++;
+     if(dut.native_ret && pbusy)preturns++;
+     if(pbusy && (|wvalid))begin
+       if(wvalid!==((V*4)'(1)<<(32*ptiles+19)))$fatal(1,"wrong tile or stream");
+       ptiles++;
+     end
+   end
+ end
+ integer t4_wtiles=0,t4_txret=0,t4_rxret=0,t4_credit=0,t4_loadwords=0;
+ integer t4_commit=-1,t4_consume=-1,t4_outs=0;
+ if(PEER_TEST)begin:g_t4_monitor
+   wire [(V/8)*32-1:0] wbus=dut.u_fu_subsystems.gen_hemisphere[0].u_mem_subsystem.u_mem_wave.west_valid;
+   always @(posedge clk_i)if(rst_ni && t4_mode)begin
+     if(t>1000 || pcmd || pdone)$fatal(1,"T4 timeout/host bypass state=%d fault=%d code=%d complete=%d primed=%b",dut.g_peer.u_program.state,fault,dut.program_fault_code_o,dut.program_load_complete_o,dut.g_peer.u_program.primed);
+     if(dut.ip_fault && mode==42)$fatal(1,"T4 unexpected fault tx_ok=%b rx_ok=%b schedule=%b p=%b prime=%b words=%d",dut.g_peer.u_program.tx_ok,dut.g_peer.u_program.rx_ok,dut.g_peer.u_program.schedule_ok,dut.g_peer.u_program.present,dut.g_peer.u_program.primed,dut.g_peer.u_program.words);
+     if(dut.g_peer.u_program.load_i && dut.g_peer.u_program.control_i==PROGRAM_LOAD_WRITE)begin
+       t4_loadwords++;$display("IMEM edge=%d queue=%d addr=%d word=%h",t,dut.g_peer.u_program.queue_i,dut.g_peer.u_program.address_i,dut.g_peer.u_program.word_i);
+     end
+     if(dut.ip_busy && |wbus)begin
+       if(wbus!==((V*4)'(1)<<(32*t4_wtiles+19)))$fatal(1,"W5/other SR alias or wrong tile");
+       $display("W19 tile=%d edge=%d mask=%h",t4_wtiles,t,wbus);t4_wtiles++;
+     end
+     if(dut.peer_program_retired_o[0])begin
+       if({dut.peer_program_sr_o,dut.peer_program_lane_o}!=={5'd31,3'd5})$fatal(1,"TX IQ metadata");
+       t4_txret++;$display("TX retire E31 lane=5 edge=%d",t);end
+     if(pcredit)begin t4_credit++;$display("RX credit edge=%d",t);end
+     if(dut.peer_program_retired_o[1])begin
+       if({dut.peer_program_sr_o,dut.peer_program_lane_o}!=={5'd19,3'd5})$fatal(1,"RX IQ metadata");
+       if(t4_commit<0 || t4_commit>=t)$fatal(1,"RX retired before last SRAM tile");
+       t4_rxret++;$display("RX retire W19 lane=5 edge=%d",t);
+     end
+     if(mode!=42 && (dut.ip_req || ptvalid || pgack))$fatal(1,"bad image launched");
+   end
+   for(genvar k=0;k<V/8;k++)begin:g_leaf
+     `define T4LEAF dut.u_fu_subsystems.gen_hemisphere[0].u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[0].u_slice.gen_bank[0].u_logical_bank.gen_leaf[k].u_leaf
+     always @(posedge clk_i)if(rst_ni && t4_mode && dut.ip_busy && `T4LEAF.cmd_valid_i)begin
+       if(`T4LEAF.cmd_row_i==4 && `T4LEAF.cmd_opcode_i==1)begin
+         if(!`T4LEAF.stream_valid_i || `T4LEAF.cmd_stream_idx_i!=19)$fatal(1,"RX leaf");
+         for(int b=0;b<8;b++)if(`T4LEAF.stream_data_i[b*8+:8]!==mem[SRC+8*k+b])$fatal(1,"RX leaf bytes");
+         $display("SRAM write tile=%d edge=%d",k,t);
+         if(k==V/8-1)t4_commit=t;
+       end
+       if(`T4LEAF.cmd_row_i==4 && `T4LEAF.cmd_opcode_i==0)begin
+         if(t4_commit<0 || t4_commit>=t || t4_rxret!=1 || `T4LEAF.cmd_stream_idx_i!=7)$fatal(1,"premature consumer");
+         if(k==0)t4_consume=t;
+         $display("consumer leaf read tile=%d edge=%d",k,t);
+       end
+     end
+     always @(negedge clk_i)if(t4_mode && dut.ip_busy && `T4LEAF.read_valid_o && `T4LEAF.read_stream_idx_o==7)begin
+       for(int b=0;b<8;b++)if(`T4LEAF.read_data_o[8*b+:8]!==mem[SRC+k*8+b] ||
+          `T4LEAF.mem_array[4][8*b+:8]!==mem[SRC+k*8+b])$fatal(1,"consumer read after commit");
+       t4_outs++;
+     end
+     `undef T4LEAF
+   end
+ end
+ // Each T5 node has its own complete top, AXI responder, image and DDR array.
+ task automatic pair_prepare(bit sender);
+   int fd,k,q,src,len,pc;string id;id=sender?"a":"b";
+   $readmemh({id,".hex"},mem);fd=$fopen({id,".queues"},"r");if(!fd)$fatal(1,"pair image");
+   pc=0;
+   for(int i=0;i<2;i++)begin
+     if($fscanf(fd,"%d %d %d %d",k,q,src,len)!=4)$fatal(1,"pair manifest");
+     form_kind=k;form_q=q;form_src=src;form_size=len;form_words=len/12;
+     command(pc++,PROGRAM_LOADER_LOAD_IMEM);command(pc++,PROGRAM_LOADER_WAIT_DMA);command(pc++,PROGRAM_LOADER_COMMIT_QUEUE);
+   end
+   $fclose(fd);command(pc++,PROGRAM_LOADER_END);form_ncmd=pc;
+   for(int b=0;b<V;b++)mem[SRC+b]=sender?8'(5+11*b):8'(~(5+11*b));
+   bank=0;row=sender?3:4;addr=SRC;store=0;count=1;stride=V;tag=910;dv=1;
+   do @(posedge clk_i);while(!dr);@(negedge clk_i);dv=0;result(910,0);
+   ldv=1;do @(posedge clk_i);while(!ldr);@(negedge clk_i);ldv=0;
+   while(!progready)@(negedge clk_i);
+ endtask
+ task automatic pair_start;
+   pgstart=1;do @(posedge clk_i);while(!pgack);@(negedge clk_i);pgstart=0;
+ endtask
+ task automatic pair_readback;
+   bank=0;row=4;addr=DST;store=1;count=1;stride=V;tag=911;dv=1;
+   do @(posedge clk_i);while(!dr);@(negedge clk_i);dv=0;result(911,0);
+   for(int i=0;i<V;i++)if(mem[DST+i]!==8'(5+11*i))$fatal(1,"B private DDR readback byte=%0d",i);
+ endtask
+ task automatic t4_program_case;
+   int fd,kind,q,src,len,pc;logic [W-1:0] expected;
+   if(mode==48 || mode==49)begin // Kind 15 is private for both LOAD and PRIME.
+     form_kind=15;form_q=0;form_words=1;form_size=12;form_src='h8000;
+     command(0,mode==48?PROGRAM_LOADER_LOAD_IMEM:PROGRAM_LOADER_COMMIT_QUEUE);@(negedge clk_i);
+     if(!fault || dut.program_fault_code_o!=PROGRAM_FAULT_DESCRIPTOR || np || t4_loadwords)$fatal(1,"raw route accepted");
+     $display("T4 REJECT private kind, zero Program AR");return;
+   end
+   $readmemh("imem.hex",mem);fd=$fopen("queues.txt","r");if(fd==0)$fatal(1,"missing physical image");
+   pc=0;
+   for(int i=0;i<3;i++)begin
+     if($fscanf(fd,"%d %d %d %d",kind,q,src,len)!=4)$fatal(1,"missing queue");
+     form_kind=kind; form_q=q; form_src=src;form_size=len;form_words=len/12;
+     if(kind==9 && mode==43)mem[src+1]^=1; // RX destination differs from MEM WRITE
+     if(kind==8 && mode==44)mem[src+2]^=1; // vector_count > 1
+     if(kind==0 && mode==45)mem[src+12+2]^=4; // MEM_SYNC key
+     if(kind==9 && mode==47)mem[src]^=8; // packet half != endpoint IQ half
+     command(pc++,PROGRAM_LOADER_LOAD_IMEM);command(pc++,PROGRAM_LOADER_WAIT_DMA);
+     command(pc++,mode==46 && kind==9?PROGRAM_LOADER_NEXT:PROGRAM_LOADER_COMMIT_QUEUE);
+   end
+   $fclose(fd);command(pc++,PROGRAM_LOADER_END);form_ncmd=pc;
+   // Only initial data comes from ordinary DMA. Every Peer/MEM command comes from Program DMA.
+   bank=0;row=3;addr=SRC;store=0;count=1;stride=V;tag=905;dv=1;
+   do @(posedge clk_i);while(!dr);@(negedge clk_i);dv=0;result(905,0);
+   ldv=1;do @(posedge clk_i);while(!ldr);@(negedge clk_i);ldv=0;pgstart=1;
+   if(mode!=42)begin
+     while(!fault)@(negedge clk_i);pgstart=0;
+     if(t4_loadwords!=7 || pgdone || pcredit || t4_wtiles)$fatal(1,"invalid image did not fail closed");
+     $display("T4 REJECT case=%d fault=%d no endpoint issue",mode,dut.program_fault_code_o);
+     reload=1;@(negedge clk_i);reload=0;while(!reloaded)@(negedge clk_i);
+     @(negedge clk_i);if(fault || dut.ip_config || dut.ip_busy)$fatal(1,"failed image survived reload");
+     return;
+   end
+   do @(posedge clk_i);while(!pgack);@(negedge clk_i);pgstart=0;
+   while(!ptvalid)@(negedge clk_i);
+   for(int b=0;b<V;b++)expected[b*8+:8]=mem[SRC+b];
+   repeat(3)begin if(!ptvalid || pout!==expected || pgdone)$fatal(1,"E31 TX bytes/hold");@(negedge clk_i);end
+   // A competing ordinary STORE must remain pending through the successor read.
+   store=1;bank=0;row=4;addr=DST;count=1;stride=V;tag=906;dv=1;
+   pin=pout;ptready=1;@(negedge clk_i);ptready=0;
+   repeat(4)@(negedge clk_i);prx=1;do @(posedge clk_i);while(!prready);
+   @(negedge clk_i);prx=0;
+   do begin @(posedge clk_i);if(dr && (!pgdone || dut.ip_busy))$fatal(1,"DMA stole Peer epoch");end while(!dr);
+   @(negedge clk_i);dv=0;result(906,0);
+   for(int b=0;b<V;b++)if(mem[DST+b]!==expected[8*b+:8])$fatal(1,"final DMA readback");
+   if(fault || t4_loadwords!=7 || t4_txret!=1 || t4_rxret!=1 || t4_credit!=1 ||
+      t4_outs!=V/8 || t4_wtiles!=V/8 || t4_consume<=t4_commit)$fatal(1,"T4 conservation");
+   $display("T4 PASS V=%0d ProgramAR=%0d iMEM=%0d last_commit=%0d consumer_first=%0d host_cmd=0",V,np,t4_loadwords,t4_commit,t4_consume);
+ endtask
+ task automatic peer_result(bit bad);
+   while(!pdone)@(negedge clk_i);
+   if(perror!==bad || plane!=5)$fatal(1,"peer result");
+   pack=1;@(negedge clk_i);pack=0;
+ endtask
+ task automatic peer_case;
+   int old;logic [W-1:0] expected;
+   command(0,PROGRAM_LOADER_LOAD_IMEM);command(1,PROGRAM_LOADER_WAIT_DMA);command(2,PROGRAM_LOADER_COMMIT_QUEUE);command(3,PROGRAM_LOADER_END);
+   // Program and Data use real AXI while the same-half Peer request waits.
+   hold_r=1;ldv=1;psend=1;prow=3;pcmd=1;
+   do begin @(posedge clk_i);if(pready)$fatal(1,"Peer passed pending program load");end while(!ldr);
+   @(negedge clk_i);ldv=0;
+   store=0;hem=PEER_SIDE;lane=5;bank=2;row=3;addr=SRC;count=1;stride=V;tag=901;dv=1;
+   do begin @(posedge clk_i);if(pready)$fatal(1,"Peer passed queued DMA");end while(!dr);
+   @(negedge clk_i);dv=0;
+   repeat(24)begin @(negedge clk_i);if(pready||pbusy)$fatal(1,"overlapping owner");end
+   if(!np || !nr)$fatal(1,"no shared Program/Data service program=%0d data=%0d",np,nr);
+   hold_r=0;result(901,0);
+   do @(posedge clk_i);while(!pready);@(negedge clk_i);pcmd=0;psr=0;
+   while(!ptvalid)@(negedge clk_i);
+   for(int i=0;i<V;i++)expected[i*8+:8]=mem[SRC+i];
+   repeat(5+PEER_DELAY)begin if(!ptvalid || pout!==expected || pout_sr!=31 || pdone)$fatal(1,"TX under backpressure");@(negedge clk_i);end
+   ptready=1;@(negedge clk_i);ptready=0;peer_result(0);
+   // External RX waits for posted destination; reserve same bank at another row.
+   psend=0;psr=19;prow=4;pcmd=1;
+   do @(posedge clk_i);while(!pready);@(negedge clk_i);pcmd=0;
+   store=1;addr=DST;row=4;tag=902;dv=1; // must wait until the Peer MEM commit and acknowledgement
+   repeat(6+PEER_DELAY)begin @(negedge clk_i);if(!prready||dr||pdone)$fatal(1,"late RX admission");end
+   for(int i=0;i<V;i++)pin[i*8+:8]=8'h40+i;
+   prx=1;@(negedge clk_i);prx=0;
+   peer_result(0);
+   do @(posedge clk_i);while(!dr);@(negedge clk_i);dv=0;result(902,0);
+   for(int i=0;i<V;i++)if(mem[DST+i]!==8'(8'h40+i))$fatal(1,"DDR readback after Peer RX");
+   if(ptiles!=V/8 || pfires!=2 || preturns!=2 || pcredits!=1)$fatal(1,"Peer conservation");
+   // Out-of-range layout must never launch even one tile.
+   prow=PRODUCT_ROWS?PRODUCT_ROWS:64;pcmd=1;
+   do @(posedge clk_i);while(!pready);@(negedge clk_i);pcmd=0;peer_result(1);
+   if(pfires!=2 || pcredits!=1)$fatal(1,"invalid layout launched");
+   // Reload requested with a complete but unaccepted transmission: the
+   // result and slot remain owned until the fixed peer and host acknowledge.
+   prow=4;psend=1;psr=19;pcmd=1;
+   do @(posedge clk_i);while(!pready);@(negedge clk_i);pcmd=0;
+   while(!ptvalid)@(negedge clk_i);pquiet=0;reload=1;@(negedge clk_i);reload=0;
+   repeat(4)begin @(negedge clk_i);if(reloaded||!ptvalid||pout!==pin)$fatal(1,"reload lost old TX");end
+   ptready=1;@(negedge clk_i);ptready=0;peer_result(0);
+   repeat(3)begin @(negedge clk_i);if(reloaded)$fatal(1,"reload ignored remote in-flight");end
+   pquiet=1;while(!reloaded)@(negedge clk_i);
+   $display("PEER PRODUCT TX/RX PASS V=%0d tiles=%0d programAR=%0d dataAR=%0d writes=%0d half=%0d delay=%0d",V,ptiles,np,nr,nw,PEER_SIDE,PEER_DELAY);
+ endtask
+ task automatic peer_compute_case;
+   // Bank 0 and bank 2 are distinct, but DMA, compute and Peer share the route.
+   // The real MEM ICU issues the preloaded Read of bank 0:row3.
+   command(0,PROGRAM_LOADER_LOAD_IMEM);command(1,PROGRAM_LOADER_WAIT_DMA);
+   command(2,PROGRAM_LOADER_COMMIT_QUEUE);command(3,PROGRAM_LOADER_END);
+   ldv=1;do @(posedge clk_i);while(!ldr);@(negedge clk_i);ldv=0;
+   bank=0;row=3;addr=SRC;store=0;count=1;stride=V;tag=903;dv=1;
+   psend=0;prow=4;psr=19;pcmd=1;
+   do begin @(posedge clk_i);if(pready)$fatal(1,"Peer passed DMA priority");end while(!dr);
+   @(negedge clk_i);dv=0;pgstart=1;
+   while(!done)@(negedge clk_i);ack=1;@(negedge clk_i);ack=0;
+   while(!pgack)begin if(pbusy)$fatal(1,"Peer passed START");@(negedge clk_i);end
+   @(negedge clk_i);pgstart=0;
+   do begin @(posedge clk_i);if(pready && (!overlap_return || !pgdone || iss!=1))
+     $fatal(1,"Peer granted before native program and leaf read drained");
+   end while(!pready);
+   @(negedge clk_i);pcmd=0;
+   for(int i=0;i<V;i++)pin[8*i+:8]=8'ha2^i;
+   prx=1;@(negedge clk_i);prx=0;peer_result(0);
+   bank=2;row=4;addr=DST;store=1;tag=904;dv=1;
+   do @(posedge clk_i);while(!dr);@(negedge clk_i);dv=0;result(904,0);
+   for(int i=0;i<V;i++)if(mem[DST+i]!==8'(8'ha2^i))$fatal(1,"independent bank readback");
+   if(ptiles!=V/8 || pcredits!=1 || pfires!=1 || fault)$fatal(1,"native+Peer conservation");
+   $display("PEER COMPUTE PASS V=%0d nativeMEM=%0d bank0_checked=%b peer_bank2_tiles=%0d",V,iss,overlap_return,ptiles);
+ endtask
  task automatic submit(bit st,int h,int base,int step,int seq);
    @(negedge clk_i);store=st;hem=h;lane=h?6:3;bank=h?7:2;row=3;addr=base;count=N;stride=step;tag=seq;dv=1;
    do @(posedge clk_i);while(!dr);@(negedge clk_i);dv=0;
@@ -270,7 +505,7 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
      `undef MXM_LEAF
    end
  end
- always @(posedge clk_i)if(FORMAL_PROJECTION && rst_ni)begin
+ if(FORMAL_PROJECTION) always @(posedge clk_i)if(rst_ni)begin
    if(dut.program_running_o && dut.bg_active && arv && arr && arid!=0 && iss>0)begin
      ar_during_a++;$display("B_AR_IN_A edge=%0d schedule=%0d addr=%h count=%0d",now_edge,dut.program_schedule_cycle_o,araddr,arlen+1);
    end
@@ -792,7 +1027,7 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
    $display("P0 DRIVER V=%0d pages=2 segments=4 consumers=3 data_AR=%0d",V,nr);
  endtask
 `endif
- initial begin
+ initial begin : local_stimulus
    logic [287:0] body;logic [383:0] img;
    dv=0;store=0;hem=0;ack=0;pgstart=0;row=0;bank=0;lane=0;tag=0;count=0;stride=0;addr=0;
    cmdv=0;ldv=0;op=0;idx=0;reload=0;rv=0;bv=0;rid=0;bid=0;rd=0;rl=0;rresp=0;bresp=0;
@@ -807,7 +1042,8 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
    if(V==16) body={3'b0,body[287:48],body[44:0]};
    img={body,96'h17};for(int b=0;b<48;b++)mem['h8005+b]=img[8*b+:8];
    repeat(5)@(negedge clk_i);rst_ni=1;
-   if(mode==37)expert_recovery();else if(mode==35)p0_indexed();else if(mode==36)p0_expert();else if(mode==30)p0_bounds();else if(mode==32)p0_flow();else if(mode==33)p0_tail();else if(mode==34)p0_per_id();
+   if(PAIR_NODE)disable local_stimulus; // parent drives only local loader/DMA tasks
+   if(t4_mode)t4_program_case();else if(PEER_TEST && mode==41)peer_compute_case();else if(PEER_TEST && mode==40)peer_case();else if(mode==37)expert_recovery();else if(mode==35)p0_indexed();else if(mode==36)p0_expert();else if(mode==30)p0_bounds();else if(mode==32)p0_flow();else if(mode==33)p0_tail();else if(mode==34)p0_per_id();
 `ifdef FTLPU_P0_DPI
    else if(mode==31)p0_driver();
 `endif

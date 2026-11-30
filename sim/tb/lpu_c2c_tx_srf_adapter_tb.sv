@@ -31,7 +31,7 @@ module lpu_c2c_tx_srf_adapter_tb;
   logic [STATE_BITS*SEGMENT_BITS-1:0] state_data;
 
   logic tx_issue_valid;
-  logic [2:0] tx_stream_index;
+  logic [4:0] tx_stream_index;
   logic [4*SEGMENT_BITS-1:0] tile_data;
   logic [3:0] tile_valid;
   logic [19:0] tile_stream_index;
@@ -188,7 +188,7 @@ module lpu_c2c_tx_srf_adapter_tb;
       inject_valid = '0;
       inject_data = '0;
       tx_issue_valid = issue_valid;
-      tx_stream_index = issue_stream[2:0];
+      tx_stream_index = issue_stream[4:0];
       #1ns;
       check_cycle(expected_mask, stream0, stream1, stream2, stream3,
                   data0, data1, data2, data3, expected_completed, expected_payload);

@@ -15,7 +15,8 @@ module lpu_fu_subsystem_cluster #(
 	parameter integer QCTL_QUEUE_COUNT = 220,
 	parameter integer QCTL_POOL_DEPTH = 512,
 	parameter integer QCTL_QUEUE_ENTRY_LIMIT = 16,
-	parameter integer QCTL_CACHE_DEPTH = 4
+	parameter integer QCTL_CACHE_DEPTH = 4,
+    parameter bit ENABLE_PEER_PROGRAM=0
 ) (
 	input logic clk_i,
 	input logic rst_ni,
@@ -360,7 +361,8 @@ module lpu_fu_subsystem_cluster #(
 							hemisphere*2 + endpoint_load_queue_id_i[hemisphere*8+:8]];
 					end
 				end
-				PROGRAM_TARGET_VXM: selected_valid_w[hemisphere]=ENABLE_SXM_VXM_EXECUTION && hemisphere==0 && endpoint_load_queue_id_i[hemisphere*8+:8]==0;
+				PROGRAM_PEER_IMEM: selected_valid_w[hemisphere]=ENABLE_PEER_PROGRAM && hemisphere==0;
+                PROGRAM_TARGET_VXM: selected_valid_w[hemisphere]=ENABLE_SXM_VXM_EXECUTION && hemisphere==0 && endpoint_load_queue_id_i[hemisphere*8+:8]==0;
 				PROGRAM_VXM_RAW96: selected_valid_w[hemisphere]=ENABLE_SXM_VXM_EXECUTION && hemisphere==0 && endpoint_load_queue_id_i[hemisphere*8+:8]<8;
 				PROGRAM_TARGET_SXM_TRANSPOSE,PROGRAM_TARGET_SXM_PERMUTE:
 				  selected_valid_w[hemisphere]=ENABLE_SXM_VXM_EXECUTION && endpoint_load_queue_id_i[hemisphere*8+:8]==0;
@@ -401,6 +403,7 @@ module lpu_fu_subsystem_cluster #(
 
 			write_error_w[hemisphere] = write_fire_w[hemisphere] &&
 				(!selected_valid_w[hemisphere] ||
+                 ((endpoint_load_target_kind_i[hemisphere*4+:4]==PROGRAM_PEER_IMEM) && endpoint_load_strb_i[hemisphere*4+:4]!=4'b0111) ||
 				 ((endpoint_load_target_kind_i[hemisphere*4+:4] == PROGRAM_TARGET_MEM) &&
 				  ((endpoint_load_strb_i[hemisphere*4+:4] != 4'b0111) ||
 				   (endpoint_load_imem_address_i[hemisphere*17+:17] >= MEM_IMEM_DEPTH))) ||

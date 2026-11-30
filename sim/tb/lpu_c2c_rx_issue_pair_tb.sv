@@ -14,7 +14,7 @@ module c2c_rx_issue_pair_check #(
   logic [255:0] ready_payload;
   logic [$clog2(DEPTH+1)-1:0] count;
   logic cmd_valid, cmd_pop;
-  logic [2:0] cmd_stream;
+  logic [4:0] cmd_stream;
   logic replay_valid;
   logic [255:0] replay_payload;
   logic [4:0] replay_stream;
@@ -74,8 +74,8 @@ module c2c_rx_issue_pair_check #(
       if (cmd_pop !== expected_pair || ready_pop !== expected_pair ||
           replay_valid !== expected_pair)
         fail("Command pop, vector pop and Replay valid must be atomic");
-      if (replay_stream !== {2'b00, cmd_stream})
-        fail("Receive selector was not zero-extended to five bits");
+      if (replay_stream !== cmd_stream)
+        fail("Receive selector did not preserve the five-bit local SR");
       if (expected_pair && replay_payload !== expected_queue[0])
         fail("Replay payload did not match the current FIFO head");
     end
@@ -93,7 +93,7 @@ module c2c_rx_issue_pair_check #(
       enq_valid = push;
       enq_payload = payload(vector_id);
       cmd_valid = command_valid;
-      cmd_stream = receive_stream[2:0];
+      cmd_stream = receive_stream[4:0];
       #1;
       check_outputs();
       pop_expected = command_valid && (expected_count != 0);
@@ -159,9 +159,9 @@ module c2c_rx_issue_pair_check #(
     override_checks = 0;
     distractor_tx_stream = 5'd3; // Intentionally not connected to either DUT.
     command_streams[0] = 3;
-    command_streams[1] = 6;
+    command_streams[1] = 19;
     command_streams[2] = 1;
-    command_streams[3] = 7;
+    command_streams[3] = 31;
 
     // Basic: V0 and Receive W6 produce one simultaneous pair/pop.
     reset_case(1'b0);

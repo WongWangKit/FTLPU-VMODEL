@@ -39,7 +39,8 @@ package lpu_program_load_pkg;
 		PROGRAM_NATIVE_DEQUANT = 4'd9, PROGRAM_NATIVE_COMPUTE = 4'd10,
 		PROGRAM_NATIVE_BACKEND = 4'd11,
 		PROGRAM_MACRO_PARAM = 4'd12, PROGRAM_MACRO_BACKEND = 4'd13,
-		PROGRAM_VXM_RAW96 = 4'd14 // internal route: host target 4, encoding 0
+		PROGRAM_VXM_RAW96 = 4'd14, // internal route: host target 4, encoding 0
+		PROGRAM_PEER_IMEM = 4'd15 // internal sink for v41 native 96-bit endpoint/paired MEM images
 	} lpu_program_target_kind_e;
 
 	// Program Load controls manage local iMEM state. They are not FU instruction opcodes.

@@ -81,6 +81,9 @@ rtl/vxm/lpu_vxm_execution_stage.sv
 rtl/vxm/lpu_vxm_tile_execution.sv
 rtl/vxm/lpu_vxm_stream_bridge.sv
 rtl/vxm/lpu_vxm_slice.sv
+rtl/c2c_native/c2c_rx_ready_fifo.sv
+rtl/integration/lpu_peer_native_port.sv
+rtl/integration/lpu_peer_program.sv
 rtl/lpu_top.sv
 sim/tb/vxm/lpu_vxm_log_reference_pkg.sv
 sim/tb/vxm/lpu_vxm_log_tb.sv

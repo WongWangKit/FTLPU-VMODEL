@@ -7,7 +7,7 @@ module lpu_c2c_rx_srf_integration_tb;
   logic clk=0, rst_n=0;
   logic peer_valid, cmd_valid, cmd_pop;
   logic [255:0] peer_payload;
-  logic [2:0] cmd_stream;
+  logic [4:0] cmd_stream;
   wire fifo_full, fifo_empty;
   wire [1:0] fifo_count;
   wire [INJECT_BITS-1:0] inject_valid;
@@ -120,7 +120,7 @@ module lpu_c2c_rx_srf_integration_tb;
     begin
       @(negedge clk);
       peer_valid=push; peer_payload=pattern(vector_id);
-      cmd_valid=receive_valid; cmd_stream=receive_stream[2:0];
+      cmd_valid=receive_valid; cmd_stream=receive_stream[4:0];
       #1;
       p=cycle_number;
       if (fifo_count !== queue_count || fifo_empty !== (queue_count==0) ||
@@ -131,7 +131,7 @@ module lpu_c2c_rx_srf_integration_tb;
       if (push && queue_count==2 && !pair_expected) fail("Test schedule overflow");
       if (pair_expected) begin
         if (u_rx.pair_payload !== payload_queue[0] ||
-            u_rx.pair_stream !== {2'b00,receive_stream[2:0]})
+            u_rx.pair_stream !== receive_stream[4:0])
           fail("Pair data or Receive destination mismatch");
         event_payload[event_count]=payload_queue[0];
         event_stream[event_count]=receive_stream;

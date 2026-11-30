@@ -21,6 +21,7 @@ module lpu_top #(
 	parameter integer PROGRAM_VXM_IMEM_DEPTH = DMA_VECTOR_BYTES==16 ? 256 : 1536,
 	parameter integer PROGRAM_ACTIVE_CONTEXTS = 4,
 	parameter bit PRODUCT_PROFILE = 1'b0,
+    parameter bit ENABLE_PEER = 1'b0,
 	parameter bit ENABLE_QCTL = PRODUCT_PROFILE,
 	parameter bit ENABLE_STATIC_WEIGHTS = PRODUCT_PROFILE,
 	parameter bit ENABLE_SXM_VXM_EXECUTION = 1'b1,
@@ -94,6 +95,16 @@ module lpu_top #(
     output logic expert_config_ready_o,expert_ready_o,expert_done_o,expert_error_o,
 	output logic dma_busy_o,dma_result_valid_o,dma_result_error_o,dma_isolated_o,
 	input logic dma_result_ready_i,output logic [31:0] dma_result_tag_o,
+    // Decoded local endpoint: one posted vector, no remote SR or address on the wire.
+    input tri0 peer_cmd_valid_i,peer_send_i,peer_hem_i,peer_result_ready_i,
+    input logic [6:0] peer_bank_i,input logic [14:0] peer_row_i,
+    input logic [2:0] peer_lane_i,input logic [4:0] peer_sr_i,
+    output logic peer_cmd_ready_o,peer_busy_o,peer_result_o,peer_error_o,
+    output logic [2:0] peer_result_lane_o,output logic [4:0] peer_result_sr_o,
+    // Fixed peer/bridge confirms no old word, serialization or credit is in flight.
+    input tri0 peer_link_drained_i,peer_rx_valid_i,peer_tx_ready_i,input logic [DMA_VECTOR_BYTES*8-1:0] peer_rx_data_i,
+    output logic peer_rx_ready_o,peer_rx_credit_o,peer_tx_valid_o,
+    output logic [DMA_VECTOR_BYTES*8-1:0] peer_tx_data_o,
 	// Shared five-channel AXI4 manager, physical width selected by target.
 	output logic [63:0] m_axi_awaddr_o,output logic [7:0] m_axi_awid_o,m_axi_awlen_o,
 	output logic [2:0] m_axi_awsize_o,output logic [1:0] m_axi_awburst_o,
@@ -174,7 +185,13 @@ module lpu_top #(
 	output logic [1:0] mxm_fault_o,
 	output logic [1:0] sxm_fault_o,
 	output logic vxm_fault_o,
-	output logic [1:0] stream_conflict_o
+	output logic [1:0] stream_conflict_o,
+    // Local v41 IQ retire receipt. Metadata valid only with a pulse; bit 0 TX, bit 1 RX.
+    output logic [1:0] peer_program_retired_o,output logic [2:0] peer_program_lane_o,
+    output logic [4:0] peer_program_sr_o,
+    // Optional pair admission pulse from the coordinator, only at a mutually
+    // drained image boundary. A token permits one late RX START, not reload.
+    input tri0 peer_program_rx_arm_i,output logic peer_program_rx_armed_o
 );
 
 	if (PRODUCT_PROFILE && (!(T==2 || T==4) || !ENABLE_QCTL || !ENABLE_STATIC_WEIGHTS ||
@@ -300,10 +317,17 @@ module lpu_top #(
         ((!lease_mask[0][dest_bank] || (dma_store_i && resident[0])) &&
          (!lease_mask[1][dest_bank] || (dma_store_i && resident[1])));
     logic native_mem_ready;
+    wire ip_rx_only;
+    wire ip_config,ip_busy,ip_fault,ip_req,ip_write,ip_hem,ip_txv,ip_rxr,ip_credit;
+    wire [4:0] ip_sr;wire [6:0] ip_bank;wire [14:0] ip_row;wire [W-1:0] ip_data,ip_txd;
+    wire peer_req,peer_write,peer_hem,native_ret,native_err;
+    wire [6:0] peer_bank; wire [14:0] peer_row;wire [W-1:0] peer_payload;
+    assign mem_ret=native_ret && !peer_busy_o;
+    assign mem_err=native_err && !peer_busy_o;
     assign mem_ready=bg_active?sc_mem_ready:native_mem_ready;
     wire native_req=bg_active?sc_req:mem_req;
     wire desc_fire=bg?(sc_valid && ch_ready):(dma_desc_valid_i && ch_ready);
-    assign dma_desc_ready_o=!ex_busy && (bg?sc_ready:ch_ready);
+    assign dma_desc_ready_o=!peer_busy_o && !ex_busy && (!bg || !ip_config) && (bg?sc_ready:ch_ready);
     logic [63:0] bound_generation;
     logic last_was_bg;
     // Ordinary tensor loads do not borrow an execution calendar. A stalled
@@ -325,7 +349,7 @@ module lpu_top #(
       .cancel_i(((bg_active || (|leased)) && (cancel_transport || program_fault_o)) ||
                 ((bg || bg_active) && weight_cancel)),
       .image_activate_i(bind_fire),.image_activate_ready_o(sc_bind_ready),.image_id_o(dma_bg_image_o),
-      .valid_i(bg && issue_valid),.cmd_i(issue_cmd),.ready_o(sc_ready),.reject_o(raw_reject),
+      .valid_i(bg && issue_valid && !peer_busy_o && !ip_config),.cmd_i(issue_cmd),.ready_o(sc_ready),.reject_o(raw_reject),
       .desc_valid_o(sc_valid),.desc_ready_i(bg && ch_ready),.hem_o(sc_hem),.bank_o(sc_bank),.lane_o(sc_lane),
       .stream_o(sc_stream),.row_o(sc_row),.row_stride_o(sc_step),.count_o(sc_count),.ddr_stride_o(sc_stride),
       .tag_o(sc_tag),.addr_o(sc_addr),.mem_req_i(mem_req && bg_active),.mem_bank_i(mem_bank),.mem_lane_i(mem_lane),
@@ -414,7 +438,12 @@ module lpu_top #(
         end
       end
     end
-	assign axi_idle=pidle && !ex_busy && !ex_partial && !dma_busy_o && !dma_isolated_o &&
+	wire peer_epoch_clear=!ENABLE_PEER || (!peer_busy_o && peer_link_drained_i && !peer_rx_valid_i);
+	// LOAD and RELOAD always use live drain. For START only, a checked RX
+    // slot can be pre-authorized before the peer exposes the current word.
+    // The coordinator must own both epochs until completion or paired abort.
+    wire peer_start_clear=peer_epoch_clear || (peer_program_rx_armed_o && ip_rx_only && !peer_busy_o);
+    assign axi_idle=peer_epoch_clear && pidle && !ex_busy && !ex_partial && !dma_busy_o && !dma_isolated_o &&
         !(last_was_bg && (dma_result_valid_o || (!cancel_transport && (page_pending || page_armed))));
 	always_ff @(posedge clk_i or negedge rst_ni)
 	  if(!rst_ni)begin start_wait<=0;desc_failed<=0;dep_valid<=0;dep_slot<=0;dep_gen<=0;dep_page<=0;end
@@ -432,10 +461,66 @@ module lpu_top #(
       if(!rst_ni) index_work<=0;
       else if(desc_fire) index_work<=!bg && dma_indexed_i;
       else if(!dma_busy_o) index_work<=0;
+    if(ENABLE_PEER) begin : g_peer
+      always_ff @(posedge clk_i or negedge rst_ni)begin
+        if(!rst_ni)peer_program_rx_armed_o<=0;
+        else if(!admit_epoch || program_cancel_valid_i || program_reset_i ||
+            program_reload_ack_o || program_fault_o || program_start_ack_o || endpoint_started ||
+            (program_load_start_valid_i && program_load_start_ready_o))peer_program_rx_armed_o<=0;
+        else if(peer_program_rx_arm_i && program_ready_o && ip_rx_only && peer_epoch_clear &&
+            !dma_busy_o && !result_v && !ex_busy && !ex_partial && !bg_active &&
+            !(|leased) && !page_pending && !page_armed && endpoint_execution_drained)
+          peer_program_rx_armed_o<=1;
+      end
+      logic host_busy,host_txv,host_rxr,host_credit;logic [W-1:0] host_data;
+      assign peer_busy_o=host_busy || ip_busy;
+      assign peer_tx_valid_o=ip_busy?ip_txv:host_txv;
+      assign peer_tx_data_o=ip_busy?ip_txd:host_data;
+      assign peer_rx_ready_o=ip_busy?ip_rxr:host_rxr;
+      assign peer_rx_credit_o=ip_busy?ip_credit:host_credit;
+      lpu_peer_program #(.W(W),.ROWS(NATIVE_MEM_ROWS),.BANKS(2*ACTIVE_MEM_COLUMNS)) u_program(
+        .clk_i,.rst_ni,.clear_i(program_reload_ack_o),.halt_i(cancel_transport || program_fault_o),
+        .load_i(endpoint_load_valid[0] && endpoint_load_ready[0] &&
+                endpoint_load_target_kind[3:0]==lpu_program_load_pkg::PROGRAM_PEER_IMEM),
+        .control_i(endpoint_load_control[2:0]),.queue_i(endpoint_load_queue_id[7:0]),
+        .word_i(endpoint_load_data[95:0]),.last_i(endpoint_load_last[0]),
+        .address_i(endpoint_load_imem_address[16:0]),.complete_i(program_load_complete_o),.start_i(program_start_ack_o),
+        .rx_only_ready_o(ip_rx_only),.configured_o(ip_config),.busy_o(ip_busy),.fault_o(ip_fault),
+        .retired_o(peer_program_retired_o),.retire_lane_o(peer_program_lane_o),.retire_sr_o(peer_program_sr_o),
+        .rx_valid_i(peer_rx_valid_i),.rx_data_i(peer_rx_data_i),.rx_ready_o(ip_rxr),.credit_o(ip_credit),
+        .tx_valid_o(ip_txv),.tx_data_o(ip_txd),.tx_ready_i(peer_tx_ready_i),
+        .req_o(ip_req),.write_o(ip_write),.hem_o(ip_hem),.bank_o(ip_bank),.sr_o(ip_sr),
+        .row_o(ip_row),.data_o(ip_data),.ready_i(native_mem_ready),.ret_i(native_ret),.err_i(native_err),.read_i(mem_q));
+      if(T!=2 && T!=4) initial $fatal(1,"decoded Peer validated geometry is T=2 or T=4");
+      // Serial ownership across both halves. Older DMA/start/load work wins
+      // simultaneous admission; no request can preempt an admitted wave.
+      wire permit=!ip_config && admit_epoch && pidle && !program_running_o && endpoint_execution_drained &&
+        !program_fault_o && !dma_busy_o && !result_v && !dma_desc_valid_i &&
+        !bg_active && !(|leased) && !page_pending && !page_armed && !ex_partial && !ex_busy &&
+        !expert_valid_i && !program_load_start_valid_i && !program_start_request_i && !start_wait;
+      lpu_peer_native_port #(.W(W)) u_peer(.clk_i,.rst_ni,.permit_i(permit),
+        .layout_ok_i(peer_bank_i<2*ACTIVE_MEM_COLUMNS && peer_row_i<NATIVE_MEM_ROWS),
+        .abort_i(cancel_transport || program_fault_o || (program_cancel_valid_i && program_cancel_ready_o)),
+        .cmd_valid_i(peer_cmd_valid_i),.send_i(peer_send_i),.hem_i(peer_hem_i),
+        .bank_i(peer_bank_i),.row_i(peer_row_i),.lane_i(peer_lane_i),.sr_i(peer_sr_i),
+        .ready_o(peer_cmd_ready_o),.busy_o(host_busy),.result_o(peer_result_o),
+        .error_o(peer_error_o),.ack_i(peer_result_ready_i),.lane_o(peer_result_lane_o),.sr_o(peer_result_sr_o),
+        .rx_valid_i(peer_rx_valid_i),.rx_data_i(peer_rx_data_i),.rx_ready_o(host_rxr),
+        .rx_credit_o(host_credit),.tx_valid_o(host_txv),.tx_data_o(host_data),.tx_ready_i(peer_tx_ready_i),
+        .req_o(peer_req),.write_o(peer_write),.hem_o(peer_hem),.bank_o(peer_bank),.row_o(peer_row),
+        .payload_o(peer_payload),.ready_i(native_mem_ready),.ret_i(native_ret),.err_i(native_err),.data_i(mem_q));
+    end else begin : g_no_peer
+      assign {ip_rx_only,peer_program_rx_armed_o}=0;
+      assign {peer_program_retired_o,peer_program_lane_o,peer_program_sr_o}='0;
+      assign {ip_config,ip_busy,ip_fault,ip_req,ip_write,ip_hem,ip_txv,ip_rxr,ip_credit,ip_sr,ip_bank,ip_row,ip_data,ip_txd}='0;
+      assign {peer_busy_o,peer_cmd_ready_o,peer_result_o,peer_error_o,peer_result_lane_o,
+        peer_result_sr_o,peer_rx_ready_o,peer_rx_credit_o,peer_tx_valid_o,peer_tx_data_o,
+        peer_req,peer_write,peer_hem,peer_bank,peer_row,peer_payload}='0;
+    end
 	lpu_dma_data_channel #(.W(W),.Q(DMA_Q),.RT(DMA_RT),.ROWS(NATIVE_MEM_ROWS),.BANKS(2*ACTIVE_MEM_COLUMNS),.EXPLICIT_MEM_LAYOUT(1)) u_data (
 	  .clk_i,.rst_ni,.isolated_i(dma_isolated_o),
 	  .cancel_i((bg_active && sc_cancel) || (index_work && (cancel_transport || (program_cancel_valid_i && program_cancel_ready_o)))),
-	  .enable_i(admit_epoch && !ex_partial && !page_pending && !page_armed &&
+	  .enable_i(admit_epoch && !peer_busy_o && !ex_partial && !page_pending && !page_armed &&
               (bg || (!start_wait && !program_start_request_i)) && !program_fault_o &&
 	            (bg ? bg_legal && (program_running_o || endpoint_execution_drained) :
 	                  ordinary_ok && !program_running_o && endpoint_execution_drained)),
@@ -457,7 +542,7 @@ module lpu_top #(
       .experts_i(expert_count_i),.segments_i(expert_segment_count_i),.config_ready_o(expert_config_ready_o),
       .task_valid_i(expert_valid_i),.task_ready_o(expert_ready_o),.expert_i(expert_id_i),.xor_i(expert_bank_xor_i),
       .template_i(dma_bg_command_i),.banks_i(dma_bg_bank_mask_i),.streams_i(expert_stream_mask_i),
-      .available_i(ENABLE_STATIC_WEIGHTS && admit_epoch && !ex_partial && !dma_desc_valid_i && !dma_busy_o && !result_v &&
+      .available_i(ENABLE_STATIC_WEIGHTS && !ip_config && !peer_busy_o && admit_epoch && !ex_partial && !dma_desc_valid_i && !dma_busy_o && !result_v &&
         !page_armed && !page_pending && !program_load_start_valid_i && !dma_bg_retire_i && !program_reset_i),
       .config_safe_i(ENABLE_STATIC_WEIGHTS && !dma_desc_valid_i && !dma_busy_o && !result_v),
       .cancel_i(cancel_transport || program_fault_o || dma_isolated_o || weight_cancel),
@@ -472,7 +557,7 @@ module lpu_top #(
 	  .d_wlast(dwl),.d_bvalid(dbv),.d_bresp(dbe),.*);
 
 	assign program_command_write_ready_o = admit_epoch && control_write_ready;
-	wire load_permitted=admit_epoch && (!ENABLE_STATIC_WEIGHTS || (bind_boundary && sc_bind_ready));
+	wire load_permitted=admit_epoch && peer_epoch_clear && (!ENABLE_STATIC_WEIGHTS || (bind_boundary && sc_bind_ready));
 	assign program_load_start_ready_o = load_permitted && control_load_ready;
 	assign data_fault = endpoint_started &&
 	      ((|mem_fault_o) || (|mxm_fault_o) || (|sxm_fault_o) || vxm_fault_o || (|stream_conflict_o));
@@ -489,7 +574,7 @@ module lpu_top #(
 		.segment_done_i(program_done_o), .fault_i(program_fault_o),
 		// An attributable tensor BRESP fails the descriptor, but never
 		// sets bg_abort. Unknown-ID / protocol faults stay isolated.
-		.drained_bg_abort_i((bg_abort || desc_failed) && !dma_isolated_o && !axi_protocol_error && !axi_fault_q),
+		.drained_bg_abort_i((bg_abort || desc_failed || (ip_fault && !ip_busy)) && !dma_isolated_o && !axi_protocol_error && !axi_fault_q),
 		.axi_idle_i(axi_idle), .execution_drained_i(endpoint_execution_drained),
 		.admit_o(admit_epoch), .cancel_transport_o(cancel_transport)
 	);
@@ -506,6 +591,7 @@ module lpu_top #(
 	);
 
 	lpu_program_control_system #(
+        .ENABLE_PEER_PROGRAM(ENABLE_PEER),
         .MXMS_PER_HEMISPHERE(PROGRAM_MXMS_PER_HEMISPHERE),
 		.COMMAND_DEPTH(PROGRAM_COMMAND_DEPTH), .DMA_DATA_WIDTH(PROGRAM_DMA_DATA_WIDTH),
 		.DMA_RX_FIFO_DEPTH(PROGRAM_DMA_RX_FIFO_DEPTH),
@@ -531,7 +617,7 @@ module lpu_top #(
 		.dma_rsp_data_i(rsp_data), .dma_rsp_keep_i(rsp_keep),
 		.dma_rsp_last_i(rsp_last), .dma_rsp_id_i(rsp_id), .dma_rsp_error_i(rsp_error),
 		.program_start_request_i(program_start_request_i && admit_epoch),
-		.dependencies_ready_i(program_dependencies_ready_i && start_page_ready && admit_epoch && !dma_busy_o && !program_fault_o &&
+		.dependencies_ready_i(program_dependencies_ready_i && peer_start_clear && (!ip_config || (!(|leased) && !ex_busy && !ex_partial && !result_v && !bg_active && !page_pending && !page_armed)) && start_page_ready && admit_epoch && !dma_busy_o && !program_fault_o &&
 		   !(dma_result_valid_o && dma_result_error_o)), .program_start_ack_o,
 		.program_load_complete_o, .program_ready_o, .program_running_o, .program_done_o,
 		.program_fault_o(control_fault), .program_fault_code_o(control_fault_code), .schedule_cycle_o(program_schedule_cycle_o),
@@ -545,8 +631,8 @@ module lpu_top #(
 		.endpoint_program_start_o(endpoint_program_start), .endpoint_program_start_ready_i(endpoint_program_start_ready),
 		.endpoint_started_i(endpoint_started), .endpoint_frontends_ready_i(endpoint_frontends_ready),
 		.endpoint_frontends_idle_i(endpoint_frontends_idle), .endpoint_execution_drained_i(endpoint_execution_drained && axi_idle),
-		.endpoint_fault_i(endpoint_fault || data_fault || data_fault_q || bg_abort),
-		.endpoint_fault_code_i(endpoint_fault ? endpoint_fault_code : 6'd4),
+		.endpoint_fault_i(endpoint_fault || ip_fault || data_fault || data_fault_q || bg_abort),
+		.endpoint_fault_code_i(ip_fault ? 6'd12 : endpoint_fault ? endpoint_fault_code : 6'd4),
 		.endpoint_schedule_cycle_i(endpoint_schedule_cycle)
 	);
 
@@ -563,6 +649,7 @@ module lpu_top #(
 		end
 	end
 	lpu_fu_subsystem_cluster #(
+        .ENABLE_PEER_PROGRAM(ENABLE_PEER),
 		.PACKED_MEM_ROW_BITS(PACKED_MEM_ROW_BITS),
 		.DMA_TILES(T),
 		.MEM_IMEM_DEPTH(PROGRAM_MEM_IMEM_DEPTH), .MXM_IMEM_DEPTH(PROGRAM_MXM_IMEM_DEPTH),
@@ -574,8 +661,10 @@ module lpu_top #(
 		.LEGACY_VECTOR_ARRAY(LEGACY_VECTOR_ARRAY),
 		.QCTL_QUEUE_COUNT(QCTL_QUEUE_COUNT)
 	) u_fu_subsystems (
-		.dma_req_i(native_req),.dma_ready_o(native_mem_ready),.dma_write_i(mem_write),.dma_hem_i(mem_hem),.dma_bank_i(mem_bank),
-		.dma_stream_i(active_stream),.dma_row_i(mem_row),.dma_wdata_i(mem_data),.dma_ret_o(mem_ret),.dma_err_o(mem_err),.dma_rdata_o(mem_q),
+		.dma_req_i(ip_busy?ip_req:(peer_busy_o?peer_req:native_req)),.dma_ready_o(native_mem_ready),.dma_write_i(ip_busy?ip_write:(peer_busy_o?peer_write:mem_write)),
+        .dma_hem_i(ip_busy?ip_hem:(peer_busy_o?peer_hem:mem_hem)),.dma_bank_i(ip_busy?ip_bank:(peer_busy_o?peer_bank:mem_bank)),
+		.dma_stream_i(ip_busy?ip_sr:(peer_busy_o?peer_result_sr_o:active_stream)),.dma_row_i(ip_busy?ip_row:(peer_busy_o?peer_row:mem_row)),
+        .dma_wdata_i(ip_busy?ip_data:(peer_busy_o?peer_payload:mem_data)),.dma_ret_o(native_ret),.dma_err_o(native_err),.dma_rdata_o(mem_q),
 		.clk_i, .rst_ni, .program_reset_i(program_reload_ack_o),
 		.discard_partial_sums_i(program_reload_ack_o && (desc_failed || bg_abort)),
 		.segment_retired_i(program_done_o),

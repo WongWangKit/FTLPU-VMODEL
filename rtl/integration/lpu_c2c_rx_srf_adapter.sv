@@ -28,13 +28,7 @@ module lpu_c2c_rx_srf_adapter #(
     inject_index = 0;
     for (tile = 0; tile < 4; tile = tile + 1) begin
       if (replay_inject_valid_i[tile]) begin
-        // The generic Replay port is five bits, but this attachment is W0..W7.
-        // Illegal high bits are diagnosed, never treated as a legal alias.
-`ifndef SYNTHESIS
-        if (|replay_inject_stream_idx_i[tile*5+3 +: 2])
-          $fatal(1, "TEST_FAIL C2C RX stream outside W0..W7 tile=%0d", tile);
-`endif
-        stream = replay_inject_stream_idx_i[tile*5 +: 3];
+        stream = replay_inject_stream_idx_i[tile*5 +: 5];
         inject_index = ((((WEST_DIRECTION*COLUMNS + RX_COLUMN)*SUPERLANES +
                           tile)*LOCAL_PRODUCERS + C2C_PRODUCER_SLOT)*STREAMS) +
                         stream;
@@ -47,7 +41,7 @@ module lpu_c2c_rx_srf_adapter #(
 
 `ifndef SYNTHESIS
   initial begin
-    if (COLUMNS <= RX_COLUMN || SUPERLANES != 4 || STREAMS < 8 ||
+    if (COLUMNS <= RX_COLUMN || SUPERLANES != 4 || STREAMS != 32 ||
         LOCAL_PRODUCERS < 1 || C2C_PRODUCER_SLOT < 0 ||
         C2C_PRODUCER_SLOT >= LOCAL_PRODUCERS)
       $fatal(1, "TEST_FAIL Invalid C2C RX SRF attachment parameters");
