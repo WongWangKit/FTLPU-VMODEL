@@ -63,11 +63,11 @@ module peer_pair_system_tb #(parameter integer V=32,ROWS=8192);
       $fatal(1,"pair fault/timeout e=%0d m=%0d a=%h b=%h",e,mode,a.dut.program_fault_code_o,b.dut.program_fault_code_o);
     if(a.pgack)begin ta=e;$display("EV edge=%0d name=A_START",e);end
     if(b.pgack)begin tb=e;$display("EV edge=%0d name=B_START",e);end
-    if(a.dut.g_peer.u_program.load_i && a.dut.g_peer.u_program.control_i==0)begin
-      ai++;$display("IMEM A q=%0d pc=%0d word=%h",a.dut.g_peer.u_program.queue_i,a.dut.g_peer.u_program.address_i,a.dut.g_peer.u_program.word_i);
+    if(a.dut.u_peer_subsystem.g_peer.u_program.load_i && a.dut.u_peer_subsystem.g_peer.u_program.control_i==0)begin
+      ai++;$display("IMEM A q=%0d pc=%0d word=%h",a.dut.u_peer_subsystem.g_peer.u_program.queue_i,a.dut.u_peer_subsystem.g_peer.u_program.address_i,a.dut.u_peer_subsystem.g_peer.u_program.word_i);
     end
-    if(b.dut.g_peer.u_program.load_i && b.dut.g_peer.u_program.control_i==0)begin
-      bi++;$display("IMEM B q=%0d pc=%0d word=%h",b.dut.g_peer.u_program.queue_i,b.dut.g_peer.u_program.address_i,b.dut.g_peer.u_program.word_i);
+    if(b.dut.u_peer_subsystem.g_peer.u_program.load_i && b.dut.u_peer_subsystem.g_peer.u_program.control_i==0)begin
+      bi++;$display("IMEM B q=%0d pc=%0d word=%h",b.dut.u_peer_subsystem.g_peer.u_program.queue_i,b.dut.u_peer_subsystem.g_peer.u_program.address_i,b.dut.u_peer_subsystem.g_peer.u_program.word_i);
     end
     if(av && first_offer<0)begin first_offer=e;$display("EV edge=%0d name=A_offer",e);end
     if(was_stalled && (!av || ad!==held))$fatal(1,"A withdrew/changed stalled TX");
@@ -124,11 +124,11 @@ module peer_pair_system_tb #(parameter integer V=32,ROWS=8192);
   end
   always @(posedge clk)if(reverse_case && a.rst_ni && b.rst_ni)begin
     if(e>1200 || a.fault || b.fault || av || a.pcmd || b.pcmd)$fatal(1,"reverse timeout/fault");
-    if(a.dut.g_peer.u_program.load_i && a.dut.g_peer.u_program.control_i==0)begin
-      rev_words_a++;$display("IMEM A q=%0d pc=%0d word=%h",a.dut.g_peer.u_program.queue_i,a.dut.g_peer.u_program.address_i,a.dut.g_peer.u_program.word_i);
+    if(a.dut.u_peer_subsystem.g_peer.u_program.load_i && a.dut.u_peer_subsystem.g_peer.u_program.control_i==0)begin
+      rev_words_a++;$display("IMEM A q=%0d pc=%0d word=%h",a.dut.u_peer_subsystem.g_peer.u_program.queue_i,a.dut.u_peer_subsystem.g_peer.u_program.address_i,a.dut.u_peer_subsystem.g_peer.u_program.word_i);
     end
-    if(b.dut.g_peer.u_program.load_i && b.dut.g_peer.u_program.control_i==0)begin
-      rev_words_b++;$display("IMEM B q=%0d pc=%0d word=%h",b.dut.g_peer.u_program.queue_i,b.dut.g_peer.u_program.address_i,b.dut.g_peer.u_program.word_i);
+    if(b.dut.u_peer_subsystem.g_peer.u_program.load_i && b.dut.u_peer_subsystem.g_peer.u_program.control_i==0)begin
+      rev_words_b++;$display("IMEM B q=%0d pc=%0d word=%h",b.dut.u_peer_subsystem.g_peer.u_program.queue_i,b.dut.u_peer_subsystem.g_peer.u_program.address_i,b.dut.u_peer_subsystem.g_peer.u_program.word_i);
     end
     if(b.dut.ip_busy)for(int k=0;k<T;k++)if(b.dut.u_fu_subsystems.gen_hemisphere[0].u_mem_subsystem.u_mem_wave.east_valid[32*k+31])
       rev_e++;

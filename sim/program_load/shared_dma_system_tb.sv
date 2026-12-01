@@ -270,10 +270,10 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
  if(PEER_TEST)begin:g_t4_monitor
    wire [(V/8)*32-1:0] wbus=dut.u_fu_subsystems.gen_hemisphere[0].u_mem_subsystem.u_mem_wave.west_valid;
    always @(posedge clk_i)if(rst_ni && t4_mode)begin
-     if(t>1000 || pcmd || pdone)$fatal(1,"T4 timeout/host bypass state=%d fault=%d code=%d complete=%d primed=%b",dut.g_peer.u_program.state,fault,dut.program_fault_code_o,dut.program_load_complete_o,dut.g_peer.u_program.primed);
-     if(dut.ip_fault && mode==42)$fatal(1,"T4 unexpected fault tx_ok=%b rx_ok=%b schedule=%b p=%b prime=%b words=%d",dut.g_peer.u_program.tx_ok,dut.g_peer.u_program.rx_ok,dut.g_peer.u_program.schedule_ok,dut.g_peer.u_program.present,dut.g_peer.u_program.primed,dut.g_peer.u_program.words);
-     if(dut.g_peer.u_program.load_i && dut.g_peer.u_program.control_i==PROGRAM_LOAD_WRITE)begin
-       t4_loadwords++;$display("IMEM edge=%d queue=%d addr=%d word=%h",t,dut.g_peer.u_program.queue_i,dut.g_peer.u_program.address_i,dut.g_peer.u_program.word_i);
+     if(t>1000 || pcmd || pdone)$fatal(1,"T4 timeout/host bypass state=%d fault=%d code=%d complete=%d primed=%b",dut.u_peer_subsystem.g_peer.u_program.state,fault,dut.program_fault_code_o,dut.program_load_complete_o,dut.u_peer_subsystem.g_peer.u_program.primed);
+     if(dut.ip_fault && mode==42)$fatal(1,"T4 unexpected fault tx_ok=%b rx_ok=%b schedule=%b p=%b prime=%b words=%d",dut.u_peer_subsystem.g_peer.u_program.tx_ok,dut.u_peer_subsystem.g_peer.u_program.rx_ok,dut.u_peer_subsystem.g_peer.u_program.schedule_ok,dut.u_peer_subsystem.g_peer.u_program.present,dut.u_peer_subsystem.g_peer.u_program.primed,dut.u_peer_subsystem.g_peer.u_program.words);
+     if(dut.u_peer_subsystem.g_peer.u_program.load_i && dut.u_peer_subsystem.g_peer.u_program.control_i==PROGRAM_LOAD_WRITE)begin
+       t4_loadwords++;$display("IMEM edge=%d queue=%d addr=%d word=%h",t,dut.u_peer_subsystem.g_peer.u_program.queue_i,dut.u_peer_subsystem.g_peer.u_program.address_i,dut.u_peer_subsystem.g_peer.u_program.word_i);
      end
      if(dut.ip_busy && |wbus)begin
        if(wbus!==((V*4)'(1)<<(32*t4_wtiles+19)))$fatal(1,"W5/other SR alias or wrong tile");
