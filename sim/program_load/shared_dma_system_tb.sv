@@ -435,6 +435,23 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
      $display("G5 pipeline C%0d configSet=%h dispatched=%h fire=%b cfgLoad=%b execute=%b/%b phase=%h consumed=%h produced=%h",dut.program_schedule_cycle_o,`V1_RAW.configured,`V1_RAW.dispatch_valid,`V1_RAW.command_fire,`V1_RAW.config_load,`V1_RAW.execute_valid,`V1_RAW.execute_ready,`V1_RAW.repeat_phase,`V1_RAW.u_execution.tile_stream_consumed,`V1_RAW.u_execution.produced_valid);
    always @(posedge clk_i)if(mode==60 && rst_ni && dut.program_running_o && (`V1_RAW.command_fire || `V1_RAW.config_load || `V1_RAW.execute_valid))
      $display("G5 decode C%0d q0=%h q1=%h fifoV=%h adapterWord=%h phaseTail=%b bundle=%b cfg=%h local=%h count=%d ctrlPhase=%b",dut.program_schedule_cycle_o,`V1_RAW.config_word[0],`V1_RAW.config_word[1],`V1_RAW.config_valid,`V1_RAW.gen_queue[1].u_adapter.word_i,`V1_RAW.native_phase[1],`V1_RAW.bundle_phase,`V1_RAW.config_global,`V1_RAW.config_local,`V1_RAW.bundle_count,`V1_RAW.u_instruction_controller.sequential_phase_q);
+   `define V1_LD dut.u_program_control.u_program_loader
+   integer last_word_level=-1,last_cfg_level=-1,last_context_level=-1;
+   always @(posedge clk_i)if(mode==60 && rst_ni)begin
+     if(arv && arr)$display("G5 AR edge=%0d id=%0d address=%h beats=%0d",t,arid,araddr,arlen+1);
+     if(rv && rr)$display("G5 R edge=%0d id=%0d last=%b resp=%b",t,rid,rl,rresp);
+     if(awv && awr)$display("G5 AW edge=%0d id=%0d address=%h",t,awid,awaddr);
+     if(bv && br)$display("G5 B edge=%0d id=%0d resp=%b",t,bid,bresp);
+     for(int h=0;h<2;h++)if(dut.u_fu_subsystems.sink_valid_i[h] && dut.u_fu_subsystems.sink_ready_o[h])
+       $display("G5 relay edge=%0d half=%0d control=%b target=%0d q=%0d addr=%0d last=%b",t,h,dut.u_fu_subsystems.sink_control_i[h],dut.u_fu_subsystems.sink_target_kind_i[4*h+:4],dut.u_fu_subsystems.sink_queue_id_i[8*h+:8],dut.u_fu_subsystems.sink_imem_address_i[17*h+:17],dut.u_fu_subsystems.sink_last_i[h]);
+     if(`V1_LD.east_commit_fire || `V1_LD.west_commit_fire)$display("G5 commit edge=%0d east=%b west=%b total_before=%0d",t,`V1_LD.east_commit_fire,`V1_LD.west_commit_fire,`V1_LD.committed_word_count_o);
+     if(last_word_level!=int'(`V1_LD.u_load_path.u_word_fifo.level_o) || last_cfg_level!=int'(`V1_LD.u_load_path.u_config_fifo.level_o) || last_context_level!=int'(`V1_RAW.gen_queue[0].u_frontend.u_context_fifo.level_o))begin
+       last_word_level=int'(`V1_LD.u_load_path.u_word_fifo.level_o);last_cfg_level=int'(`V1_LD.u_load_path.u_config_fifo.level_o);last_context_level=int'(`V1_RAW.gen_queue[0].u_frontend.u_context_fifo.level_o);
+       $display("G5 occupancy edge=%0d words=%0d descriptors=%0d vxmQ0context=%0d",t,last_word_level,last_cfg_level,last_context_level);
+     end
+     if(pgack || pgdone)$display("G5 epoch edge=%0d start=%b done=%b",t,pgack,pgdone);
+   end
+   `undef V1_LD
    `undef V1_RAW
  end
  always @(posedge clk_i)if(mode==60 && rst_ni)begin
