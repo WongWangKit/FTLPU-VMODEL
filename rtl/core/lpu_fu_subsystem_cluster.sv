@@ -147,6 +147,22 @@ module lpu_fu_subsystem_cluster #(
 	logic [1:0] mem_program_valid;
 	logic [1:0] mem_program_ready;
 	logic [1:0] mem_program_error;
+    wire [1:0] relay_idle,relay_fault,sink_valid_i,sink_control_i,sink_last_i;
+    logic [1:0] sink_ready_o;
+    wire [7:0] sink_target_kind_i,sink_strb_i;wire [15:0] sink_queue_id_i;wire [33:0] sink_imem_address_i;
+    wire [255:0] sink_data_i;
+    wire [103:0] bv[2],br[2];wire [6:0] bc[2],bl[2],phys[2];
+    wire [27:0] bs[2];wire [118:0] ba[2];wire [895:0] bd[2];
+    for(genvar h=0;h<2;h++)begin:g_distribute
+      lpu_product_program_relay #(.H(h),.ACTIVE_COLUMNS(ACTIVE_MEM_COLUMNS),.MXMS(LEGACY_MXM?2:ACTIVE_MXMS)) u_relay(
+       .clk_i,.rst_ni(rst_ni && !program_reset_i),.in_valid(endpoint_load_valid_i[h]),.in_ready(endpoint_load_ready_o[h]),
+       .in_ctl(endpoint_load_control_i[h]),.in_last(endpoint_load_last_i[h]),.in_kind(endpoint_load_target_kind_i[h*4+:4]),
+       .in_strb(endpoint_load_strb_i[h*4+:4]),.in_idx(endpoint_load_queue_id_i[h*8+:8]),.in_addr(endpoint_load_imem_address_i[h*17+:17]),.in_data(endpoint_load_data_i[h*128+:128]),
+       .fu_valid(sink_valid_i[h]),.fu_ready(sink_ready_o[h]),.fu_ctl(sink_control_i[h]),.fu_last(sink_last_i[h]),
+       .fu_kind(sink_target_kind_i[h*4+:4]),.fu_strb(sink_strb_i[h*4+:4]),.fu_idx(sink_queue_id_i[h*8+:8]),
+       .fu_addr(sink_imem_address_i[h*17+:17]),.fu_data(sink_data_i[h*128+:128]),
+       .bank_valid(bv[h]),.bank_ready(br[h]),.bank_ctl(bc[h]),.bank_last(bl[h]),.bank_strb(bs[h]),.bank_addr(ba[h]),.bank_data(bd[h]),.idle(relay_idle[h]),.fault(relay_fault[h]));
+    end
 	logic [1:0] mem_frontends_ready;
 	logic [1:0] mem_frontends_idle;
 	logic [1:0] mem_execution_busy;
@@ -171,25 +187,8 @@ module lpu_fu_subsystem_cluster #(
 	wire [12:0] launch[2],enqueue[2],lr[2],er[2],cal_ready[2],cal_idle[2],cal_fault[2];
 	wire [127:0] word_q[2][13]; wire [31:0] aux_q[2][13];
 	wire [1:0] sxm_busy; wire vxm_busy;
-	wire [7:0] raw_issue,raw_ready,raw_idle,raw_fault,raw_cfg;
-	wire [95:0] raw_word[8];
-	for(genvar q=0;q<8;q++)begin:g_raw
-	  if(ENABLE_SXM_VXM_EXECUTION)begin:g_active
-	    wire fire=endpoint_load_valid_i[0] && endpoint_load_ready_o[0];
-	    wire hit=fire && endpoint_load_target_kind_i[3:0]==PROGRAM_VXM_RAW96 &&
-	             endpoint_load_queue_id_i[7:0]==q;
-	    wire ctl=endpoint_load_control_i[0];
-	    lpu_vxm_raw_queue #(.DEPTH(VXM_IMEM_DEPTH)) u_queue(
-	      .clk_i,.rst_ni,.clear_i(program_reset_i),
-	      .write_i(hit && ctl==PROGRAM_LOAD_WRITE),.prime_i(hit && ctl==PROGRAM_LOAD_PRIME),
-	      .last_i(endpoint_load_last_i[0]),.run_i(execution_run),.addr_i(endpoint_load_imem_address_i[16:0]),
-	      .strb_i(endpoint_load_strb_i[3:0]),.data_i(endpoint_load_data_i[95:0]),.configured_o(raw_cfg[q]),
-	      .ready_o(raw_ready[q]),.idle_o(raw_idle[q]),.fault_o(raw_fault[q]),.issue_o(raw_issue[q]),.word_o(raw_word[q]));
-	  end else begin
-	    assign {raw_cfg[q],raw_fault[q],raw_issue[q],raw_word[q]}='0;
-	    assign {raw_ready[q],raw_idle[q]}=2'b11;
-	  end
-	end
+	wire raw_ready,raw_idle,raw_fault,raw_sink_ready;
+    
 	logic [QCTL_QUEUE_COUNT-1:0] qctl_scheduler_enable;
     logic [QCTL_QUEUE_COUNT*32-1:0] qctl_queue_cycle;
     for(genvar h=0;h<2;h++)begin:g_native_sched
@@ -198,10 +197,10 @@ module lpu_fu_subsystem_cluster #(
 	    localparam ID=q<3?0:(q-3)/5;
 	    localparam M=K==7?1:K==8?12:K==9?2:K==10?3:13;
         localparam KIND=q<3?-1:K==7?0:K==8?3:K==9?2:K==10?1:4;
-        wire packed_macro=q>=3 && endpoint_load_target_kind_i[h*4+:4]==M;
-        wire addressed=(packed_macro || endpoint_load_target_kind_i[h*4+:4]==K) && endpoint_load_queue_id_i[h*8+:8]==ID;
-	    wire fire=endpoint_load_valid_i[h] && endpoint_load_ready_o[h];
-	    wire ctl=endpoint_load_control_i[h];
+        wire packed_macro=q>=3 && sink_target_kind_i[h*4+:4]==M;
+        wire addressed=(packed_macro || sink_target_kind_i[h*4+:4]==K) && sink_queue_id_i[h*8+:8]==ID;
+	    wire fire=sink_valid_i[h] && sink_ready_o[h];
+	    wire ctl=sink_control_i[h];
 	    if(q<3)begin assign lr[h][q]=1;assign er[h][q]=1;end
 	    localparam WIDTH=q==0?128:q==1?81:q==2?90:
 	        K==PROGRAM_NATIVE_WEIGHT?lpu_mxm_isa_pkg::LOAD_INSTRUCTION_BITS:
@@ -223,16 +222,16 @@ module lpu_fu_subsystem_cluster #(
           lpu_sxm_native_issue_calendar #(.DEPTH(lpu_program_load_pkg::NATIVE_EVENT_DEPTH),.PAYLOAD_BITS(WIDTH),.AUX_BITS(q==0?7:0)) u_calendar (
             .clk_i,.rst_ni(rst_ni && !program_reset_i),.write_i(fire && addressed && ctl==PROGRAM_LOAD_WRITE),
             .prime_i(fire && addressed && ctl==PROGRAM_LOAD_PRIME),.run_i(local_run),.cycle_i(local_cycle),
-            .address_i(endpoint_load_imem_address_i[h*17+:17]),.data_i(endpoint_load_data_i[h*128+:128]),
-            .strb_i(endpoint_load_strb_i[h*4+:4]),.last_i(endpoint_load_last_i[h]),.issue_o(launch[h][q]),
+            .address_i(sink_imem_address_i[h*17+:17]),.data_i(sink_data_i[h*128+:128]),
+            .strb_i(sink_strb_i[h*4+:4]),.last_i(sink_last_i[h]),.issue_o(launch[h][q]),
             .payload_o(word_q[h][q]),.auxiliary_o(aux_q[h][q]),.ready_o(cal_ready[h][q]),.idle_o(cal_idle[h][q]),.fault_o(cal_fault[h][q]));
         end else if ((q==2 && ENABLE_SXM_VXM_EXECUTION && h==0) ||
             (q>=3 && !LEGACY_MXM && ID<ACTIVE_MXMS)) begin:g_icu
         lpu_slice_issue_frontend #(.QUEUE_KIND(KIND),.MACRO_DEPTH(MXM_IMEM_DEPTH),.ACTIVE_CONTEXTS(ACTIVE_CONTEXTS),.PAYLOAD_BITS(WIDTH),.AUX_BITS(q==0?7:q==2?2:0)) u_issue_frontend(
 	      .clk_i,.rst_ni,.clear_i(program_reset_i),
 	      .write_i(fire && addressed && ctl==PROGRAM_LOAD_WRITE),.prime_i(fire && addressed && ctl==PROGRAM_LOAD_PRIME),
-	      .addr_i(endpoint_load_imem_address_i[h*17+:17]),.data_i(endpoint_load_data_i[h*128+:128]),
-	      .strb_i(endpoint_load_strb_i[h*4+:4]),.last_i(endpoint_load_last_i[h]),
+	      .addr_i(sink_imem_address_i[h*17+:17]),.data_i(sink_data_i[h*128+:128]),
+	      .strb_i(sink_strb_i[h*4+:4]),.last_i(sink_last_i[h]),
 	      .macro_i(packed_macro),.run_i(local_run),
 	      .cycle_i(local_cycle),.sink_ready_i(er[h][q] && lr[h][q]),
 	      .payload_o(word_q[h][q]),.aux_o(aux_q[h][q]),.launch_o(launch[h][q]),
@@ -253,14 +252,14 @@ module lpu_fu_subsystem_cluster #(
 	assign schedule_cycle_o = schedule_cycle_q;
 	assign endpoint_commit_valid_o = commit_valid_q;
 	assign endpoint_commit_error_o = commit_error_q;
-	assign all_frontends_ready_o = (&mem_frontends_ready) && (&mxm_frontends_ready) && (&cal_ready[0]) && (&cal_ready[1]) &&
+	assign all_frontends_ready_o = (&relay_idle) && (&mem_frontends_ready) && (&mxm_frontends_ready) && (&cal_ready[0]) && (&cal_ready[1]) &&
 		(&raw_ready) && (!ENABLE_QCTL || qctl_all_primed) && !(|commit_valid_q) && !frontend_fault_o;
-	assign all_frontends_idle_o = (&mem_frontends_idle) && (&mxm_frontends_idle) && (&cal_idle[0]) && (&cal_idle[1]) &&
+	assign all_frontends_idle_o = (&relay_idle) && (&mem_frontends_idle) && (&mxm_frontends_idle) && (&cal_idle[0]) && (&cal_idle[1]) &&
 		(&raw_idle) && (!ENABLE_QCTL || qctl_all_done) && !(|commit_valid_q);
 	assign execution_drained_o = !(|sxm_busy) && !vxm_busy && !(|mem_execution_busy) && !(|mxm_execution_busy) &&
 		!(|edge_execution_busy) && !(|mem_east_edge_valid_i) && !(|mem_west_edge_valid_i);
 	assign program_start_ready_o = all_frontends_ready_o && !started_q;
-	assign frontend_fault_o = (|cal_fault[0]) || (|cal_fault[1]) || route_fault_q || (|mem_frontend_fault) ||
+	assign frontend_fault_o = (|relay_fault) || (|mem_program_error) || (|cal_fault[0]) || (|cal_fault[1]) || route_fault_q || (|mem_frontend_fault) ||
 		(|raw_fault) || (|mxm_frontend_fault) || (ENABLE_QCTL && qctl_fault_o);
 	assign frontend_fault_code_o = route_fault_q ? FAULT_ROUTE :
 			(((|raw_fault) || (|cal_fault[0]) || (|cal_fault[1]) || (|mem_frontend_fault) || (|mxm_frontend_fault)) ? FAULT_FRONTEND :
@@ -270,7 +269,7 @@ module lpu_fu_subsystem_cluster #(
 	// Queue-local Scheduler clock. Inactive lanes bypass QCTL in the FU subsystem.
 	generate
 		if(ENABLE_QCTL)begin : gen_qctl
-			lpu_qctl_fabric #(
+			lpu_qctl_global_subsystem #(
 				.POOL_DEPTH(QCTL_POOL_DEPTH),
 				.QUEUE_COUNT(QCTL_QUEUE_COUNT),
 				.QUEUE_ENTRY_LIMIT(QCTL_QUEUE_ENTRY_LIMIT),
@@ -352,7 +351,7 @@ module lpu_fu_subsystem_cluster #(
 
 	// The cluster only routes Program Load traffic; all instruction state lives inside FU subsystems.
 	always_comb begin
-		endpoint_load_ready_o = '0;
+		sink_ready_o = '0;
 		selected_ready_w = '0;
 		selected_valid_w = '0;
 		write_fire_w = '0;
@@ -363,76 +362,76 @@ module lpu_fu_subsystem_cluster #(
 
 		for(integer hemisphere = 0; hemisphere < 2; hemisphere = hemisphere + 1)begin
 			selected_ready_w[hemisphere] = 1'b1;
-			case(endpoint_load_target_kind_i[hemisphere*4+:4])
-				PROGRAM_TARGET_MEM: begin
-					selected_valid_w[hemisphere] =
-						endpoint_load_queue_id_i[hemisphere*8+:8] < lpu_pkg::MEM_BANKS_PER_HEMISPHERE;
-					selected_ready_w[hemisphere] = selected_valid_w[hemisphere] ?
-						mem_program_ready[hemisphere] : 1'b1;
-				end
+			case(sink_target_kind_i[hemisphere*4+:4])
+				PROGRAM_TARGET_MEM: selected_valid_w[hemisphere]=0; // consumed only at the bank-local relay
+
 				PROGRAM_TARGET_MXM_LOAD,
 				PROGRAM_TARGET_MXM_DEQUANT,
 				PROGRAM_TARGET_MXM_COMPUTE: begin
-					if(endpoint_load_queue_id_i[hemisphere*8+:8] < (LEGACY_MXM?2:ACTIVE_MXMS))begin
+					if(sink_queue_id_i[hemisphere*8+:8] < (LEGACY_MXM?2:ACTIVE_MXMS))begin
 						selected_valid_w[hemisphere] = 1'b1;
 						selected_ready_w[hemisphere] = mxm_program_ready[
-							hemisphere*2 + endpoint_load_queue_id_i[hemisphere*8+:8]];
+							hemisphere*2 + sink_queue_id_i[hemisphere*8+:8]];
 					end
 				end
 				PROGRAM_PEER_IMEM: selected_valid_w[hemisphere]=ENABLE_PEER_PROGRAM && hemisphere==0;
-                PROGRAM_TARGET_VXM: selected_valid_w[hemisphere]=ENABLE_SXM_VXM_EXECUTION && hemisphere==0 && endpoint_load_queue_id_i[hemisphere*8+:8]==0;
-				PROGRAM_VXM_RAW96: selected_valid_w[hemisphere]=ENABLE_SXM_VXM_EXECUTION && hemisphere==0 && endpoint_load_queue_id_i[hemisphere*8+:8]<8;
+                PROGRAM_TARGET_VXM: selected_valid_w[hemisphere]=ENABLE_SXM_VXM_EXECUTION && hemisphere==0 && sink_queue_id_i[hemisphere*8+:8]==0;
+				PROGRAM_VXM_RAW96: begin selected_valid_w[hemisphere]=ENABLE_SXM_VXM_EXECUTION && hemisphere==0 && sink_queue_id_i[hemisphere*8+:8]<8;selected_ready_w[hemisphere]=!selected_valid_w[hemisphere] || raw_sink_ready;end
 				PROGRAM_TARGET_SXM_TRANSPOSE,PROGRAM_TARGET_SXM_PERMUTE:
-				  selected_valid_w[hemisphere]=ENABLE_SXM_VXM_EXECUTION && endpoint_load_queue_id_i[hemisphere*8+:8]==0;
+				  selected_valid_w[hemisphere]=ENABLE_SXM_VXM_EXECUTION && sink_queue_id_i[hemisphere*8+:8]==0;
 				PROGRAM_MACRO_PARAM,PROGRAM_MACRO_BACKEND,PROGRAM_NATIVE_WEIGHT,PROGRAM_NATIVE_PARAM,PROGRAM_NATIVE_DEQUANT,PROGRAM_NATIVE_COMPUTE,PROGRAM_NATIVE_BACKEND:
-				  selected_valid_w[hemisphere]=!LEGACY_MXM && endpoint_load_queue_id_i[hemisphere*8+:8]<ACTIVE_MXMS;
+				  selected_valid_w[hemisphere]=!LEGACY_MXM && sink_queue_id_i[hemisphere*8+:8]<ACTIVE_MXMS;
 				default: selected_valid_w[hemisphere] = 1'b0;
 			endcase
 
 
-			endpoint_load_ready_o[hemisphere] = selected_ready_w[hemisphere] &&
-				((endpoint_load_control_i[hemisphere] != PROGRAM_LOAD_WRITE) ||
+			sink_ready_o[hemisphere] = selected_ready_w[hemisphere] &&
+				((sink_control_i[hemisphere] != PROGRAM_LOAD_WRITE) ||
 				 !commit_valid_q[hemisphere] || endpoint_commit_ready_i[hemisphere]);
-			write_fire_w[hemisphere] = endpoint_load_valid_i[hemisphere] &&
-				endpoint_load_ready_o[hemisphere] &&
-				(endpoint_load_control_i[hemisphere] == PROGRAM_LOAD_WRITE);
+			write_fire_w[hemisphere] = sink_valid_i[hemisphere] &&
+				sink_ready_o[hemisphere] &&
+				(sink_control_i[hemisphere] == PROGRAM_LOAD_WRITE);
 
-			mem_program_valid[hemisphere] = endpoint_load_valid_i[hemisphere] &&
-				endpoint_load_ready_o[hemisphere] &&
-				(((endpoint_load_target_kind_i[hemisphere*4+:4] == PROGRAM_TARGET_MEM) &&
+			mem_program_valid[hemisphere] = sink_valid_i[hemisphere] &&
+				sink_ready_o[hemisphere] &&
+				(((sink_target_kind_i[hemisphere*4+:4] == PROGRAM_TARGET_MEM) &&
 				  selected_valid_w[hemisphere]));
 
 			for(integer local_mxm = 0; local_mxm < 2; local_mxm = local_mxm + 1)begin
-				mxm_program_valid[hemisphere*2+local_mxm] = endpoint_load_valid_i[hemisphere] &&
-					endpoint_load_ready_o[hemisphere] &&
-					(((endpoint_load_target_kind_i[hemisphere*4+:4] >= PROGRAM_TARGET_MXM_LOAD) &&
-					  (endpoint_load_target_kind_i[hemisphere*4+:4] <= PROGRAM_TARGET_MXM_COMPUTE) &&
-					  (endpoint_load_queue_id_i[hemisphere*8+:8] == local_mxm)));
+				mxm_program_valid[hemisphere*2+local_mxm] = sink_valid_i[hemisphere] &&
+					sink_ready_o[hemisphere] &&
+					(((sink_target_kind_i[hemisphere*4+:4] >= PROGRAM_TARGET_MXM_LOAD) &&
+					  (sink_target_kind_i[hemisphere*4+:4] <= PROGRAM_TARGET_MXM_COMPUTE) &&
+					  (sink_queue_id_i[hemisphere*8+:8] == local_mxm)));
 			end
 
 			write_error_w[hemisphere] = write_fire_w[hemisphere] &&
 				(!selected_valid_w[hemisphere] ||
-                 ((endpoint_load_target_kind_i[hemisphere*4+:4]==PROGRAM_PEER_IMEM) && endpoint_load_strb_i[hemisphere*4+:4]!=4'b0111) ||
-				 ((endpoint_load_target_kind_i[hemisphere*4+:4] == PROGRAM_TARGET_MEM) &&
-				  ((endpoint_load_strb_i[hemisphere*4+:4] != 4'b0111) ||
-				   (endpoint_load_imem_address_i[hemisphere*17+:17] >= MEM_IMEM_DEPTH))) ||
-				 (((endpoint_load_target_kind_i[hemisphere*4+:4] >= PROGRAM_TARGET_MXM_LOAD) &&
-				   (endpoint_load_target_kind_i[hemisphere*4+:4] <= PROGRAM_TARGET_MXM_COMPUTE)) &&
-				  ((endpoint_load_strb_i[hemisphere*4+:4] != 4'b1111) ||
-				   (endpoint_load_imem_address_i[hemisphere*17+:17] >= MXM_IMEM_DEPTH))));
-			route_error_fire_w[hemisphere] = endpoint_load_valid_i[hemisphere] &&
-				endpoint_load_ready_o[hemisphere] &&
-				(((endpoint_load_control_i[hemisphere] == PROGRAM_LOAD_PRIME) &&
+                 ((sink_target_kind_i[hemisphere*4+:4]==PROGRAM_PEER_IMEM) && sink_strb_i[hemisphere*4+:4]!=4'b0111) ||
+				 ((sink_target_kind_i[hemisphere*4+:4] == PROGRAM_TARGET_MEM) &&
+				  ((sink_strb_i[hemisphere*4+:4] != 4'b0111) ||
+				   (sink_imem_address_i[hemisphere*17+:17] >= MEM_IMEM_DEPTH))) ||
+				 (((sink_target_kind_i[hemisphere*4+:4] >= PROGRAM_TARGET_MXM_LOAD) &&
+				   (sink_target_kind_i[hemisphere*4+:4] <= PROGRAM_TARGET_MXM_COMPUTE)) &&
+				  ((sink_strb_i[hemisphere*4+:4] != 4'b1111) ||
+				   (sink_imem_address_i[hemisphere*17+:17] >= MXM_IMEM_DEPTH))));
+			route_error_fire_w[hemisphere] = sink_valid_i[hemisphere] &&
+				sink_ready_o[hemisphere] &&
+				(((sink_control_i[hemisphere] == PROGRAM_LOAD_PRIME) &&
 				  !selected_valid_w[hemisphere]) ||
-				 ((endpoint_load_control_i[hemisphere] != PROGRAM_LOAD_WRITE) &&
-				  ((endpoint_load_data_i[hemisphere*128+:128] != '0) ||
-				   (endpoint_load_strb_i[hemisphere*4+:4] != '0))));
+				 ((sink_control_i[hemisphere] != PROGRAM_LOAD_WRITE) &&
+				  ((sink_data_i[hemisphere*128+:128] != '0) ||
+				   (sink_strb_i[hemisphere*4+:4] != '0))));
 		end
 	end
 
 	// One-cycle elastic commit response preserves the Program Loader write contract.
 	generate
 		for(genvar commit_gen = 0; commit_gen < 2; commit_gen = commit_gen + 1)begin : gen_commit
+            // Loader credit limits bound pending local responses. Multiple relays can write on one edge.
+            logic [31:0] pending;
+            wire mem_return=(pending!=0) && !write_fire_w[commit_gen] && (!commit_valid_q[commit_gen] || endpoint_commit_ready_i[commit_gen]);
+            always_ff @(posedge clk_i or negedge rst_ni) if(!rst_ni)pending<=0;else if(program_reset_i)pending<=0;else pending<=pending+phys[commit_gen]-mem_return;
 			always_ff @(posedge clk_i or negedge rst_ni) begin
 				if(!rst_ni)begin
 					commit_valid_q[commit_gen] <= 1'b0;
@@ -446,9 +445,9 @@ module lpu_fu_subsystem_cluster #(
 					if(commit_valid_q[commit_gen] && endpoint_commit_ready_i[commit_gen])begin
 						commit_valid_q[commit_gen] <= 1'b0;
 					end
-					if(write_fire_w[commit_gen])begin
+					if(write_fire_w[commit_gen] || mem_return)begin
 						commit_valid_q[commit_gen] <= 1'b1;
-						commit_error_q[commit_gen] <= write_error_w[commit_gen];
+						commit_error_q[commit_gen] <= write_fire_w[commit_gen] && write_error_w[commit_gen];
 					end
 				end
 			end
@@ -488,7 +487,7 @@ module lpu_fu_subsystem_cluster #(
 		else if(program_reset_i)begin
 			route_fault_q <= 1'b0;
 		end
-		else if(!route_fault_q && ((|write_error_w) || (|route_error_fire_w)))begin
+		else if(!route_fault_q && ((|write_error_w) || (|route_error_fire_w) || (|mem_program_error) || (|relay_fault)))begin
 			route_fault_q <= 1'b1;
 		end
 	end
@@ -550,15 +549,8 @@ module lpu_fu_subsystem_cluster #(
 				.qctl_schedule_cycle_i(qctl_queue_cycle[
 					HEMISPHERE_INDEX*lpu_pkg::MEM_BANKS_PER_HEMISPHERE*32+:
 					lpu_pkg::MEM_BANKS_PER_HEMISPHERE*32]),
-				.program_valid_i(mem_program_valid[HEMISPHERE_INDEX]),
-				.program_ready_o(mem_program_ready[HEMISPHERE_INDEX]),
-				.program_control_i(endpoint_load_control_i[HEMISPHERE_INDEX]),
-				.program_queue_id_i(endpoint_load_queue_id_i[HEMISPHERE_INDEX*8+:8]),
-				.program_address_i(endpoint_load_imem_address_i[HEMISPHERE_INDEX*17+:17]),
-				.program_data_i(endpoint_load_data_i[HEMISPHERE_INDEX*128+:128]),
-				.program_strb_i(endpoint_load_strb_i[HEMISPHERE_INDEX*4+:4]),
-				.program_last_i(endpoint_load_last_i[HEMISPHERE_INDEX]),
-				.program_error_o(mem_program_error[HEMISPHERE_INDEX]),
+				.bank_valid_i(bv[HEMISPHERE_INDEX]),.bank_ready_o(br[HEMISPHERE_INDEX]),.bank_ctl_i(bc[HEMISPHERE_INDEX]),.bank_last_i(bl[HEMISPHERE_INDEX]),
+                .bank_addr_i(ba[HEMISPHERE_INDEX]),.bank_data_i(bd[HEMISPHERE_INDEX]),.bank_strb_i(bs[HEMISPHERE_INDEX]),.physical_writes_o(phys[HEMISPHERE_INDEX]),.program_error_o(mem_program_error[HEMISPHERE_INDEX]),
 
 
 
@@ -690,12 +682,12 @@ module lpu_fu_subsystem_cluster #(
 						qctl_queue_cycle[(QCTL_MXM_LOAD_BASE+MXM_INDEX)*32+:32]}),
 					.program_valid_i(mxm_program_valid[MXM_INDEX]),
 					.program_ready_o(mxm_program_ready[MXM_INDEX]),
-					.program_control_i(endpoint_load_control_i[HEMISPHERE_INDEX]),
-					.program_target_kind_i(endpoint_load_target_kind_i[HEMISPHERE_INDEX*4+:4]),
-					.program_address_i(endpoint_load_imem_address_i[HEMISPHERE_INDEX*17+:17]),
-					.program_data_i(endpoint_load_data_i[HEMISPHERE_INDEX*128+:128]),
-					.program_strb_i(endpoint_load_strb_i[HEMISPHERE_INDEX*4+:4]),
-					.program_last_i(endpoint_load_last_i[HEMISPHERE_INDEX]),
+					.program_control_i(sink_control_i[HEMISPHERE_INDEX]),
+					.program_target_kind_i(sink_target_kind_i[HEMISPHERE_INDEX*4+:4]),
+					.program_address_i(sink_imem_address_i[HEMISPHERE_INDEX*17+:17]),
+					.program_data_i(sink_data_i[HEMISPHERE_INDEX*128+:128]),
+					.program_strb_i(sink_strb_i[HEMISPHERE_INDEX*4+:4]),
+					.program_last_i(sink_last_i[HEMISPHERE_INDEX]),
 					.program_error_o(mxm_program_error[MXM_INDEX]),
 
 
@@ -774,37 +766,21 @@ module lpu_fu_subsystem_cluster #(
     wire [127:0] cmd=word_q[0][2];
     wire malformed=(op==3 || (op==0 && |cmd[89:80]) || (op==1 && |cmd[89:34]));
     wire issue=launch[0][2] && !malformed;
-    // Compact depth-two FP16 chain. Both physical halves mirror these logical ALUs.
-    // Head: two streams, no output. Tail: previous/original, FP16 output.
-    // Reject other layouts before driving local issue.
-    // VxmCompactInstructionCodec control[53:0] occupies word[55:2].
-    // For NEG/BYPASS there is no intermediate arithmetic rounding. Read and
-    // write FP16 streams; other FP32-compute opcodes need separate lowering.
-    function automatic logic fp16_chain_word(input logic [95:0] w,input bit tail);
-      logic [53:0] c;
-      c=w[55:2];
-      return w[95:56]==0 && w[1:0]==0 && c[53:51]==0 && c[50:19]==1 &&
-        c[18:17]==0 && c[16:14]==3'b100 && c[13]==tail &&
-        c[12:11]==1 && c[10] && c[9:7]==(tail?1:4) &&
-        c[6:4]==(tail?0:4) && (tail ? c[3:0]==0 : (c[3:0]==0 || c[3:0]==4));
-    endfunction
-    wire raw_pair=raw_issue==8'h03 && fp16_chain_word(raw_word[0],0) && fp16_chain_word(raw_word[1],1);
-    wire raw_global=(|raw_cfg) && program_start_i && program_start_ready_o;
     wire slice_fault;
     logic command_fault;
     always_ff @(posedge clk_i or negedge rst_ni)
-      if(!rst_ni)command_fault<=0;
-      else if(program_reset_i)command_fault<=0;
-      else if((launch[0][2] && malformed) || ((|raw_issue) && !raw_pair))command_fault<=1;
+      if(!rst_ni || program_reset_i)command_fault<=0;
+      else if(launch[0][2] && malformed)command_fault<=1;
     assign vxm_fault_o=command_fault || slice_fault;
-    lpu_vxm_subsystem #(.TILES(DMA_TILES)) u_vxm_subsystem (
-		.clk_i, .rst_ni(rst_ni && !program_reset_i), .run_i(execution_run),
-		.lut_config_issue_i(issue && op==1),.lut_write_issue_i(issue && op==2),.lut_word_i(cmd[89:0]),
-        .local_issue_valid_i(raw_pair ? 8'h03 : ({8{issue && op==0}} & word_q[0][2][7:0])),
-		.local_issue_instruction_i(raw_pair ? {42'b0,4'b0,raw_word[1][4:2],4'b0,raw_word[0][4:2]} : word_q[0][2][63:8]),
-		.global_issue_valid_i(raw_global || (issue && op==0 && word_q[0][2][64])),
-		.global_issue_instruction_i(raw_global ? 15'b0 : word_q[0][2][79:65]),.busy_o(vxm_busy),
-		.west_from_mem_valid_i(mem_to_vxm_west_valid),
+    lpu_vxm_subsystem #(.TILES(DMA_TILES),.IMEM_DEPTH(VXM_IMEM_DEPTH)) u_vxm_subsystem (
+        .clk_i,.rst_ni,.program_reset_i,.run_i(execution_run),.schedule_cycle_i(schedule_cycle_q),
+        .compat_issue_i(issue),.compat_op_i(op),.compat_word_i(cmd[89:0]),
+        .program_valid_i(sink_valid_i[0] && sink_ready_o[0] && sink_target_kind_i[3:0]==PROGRAM_VXM_RAW96),
+        .program_ready_o(raw_sink_ready),.program_control_i(sink_control_i[0]),
+        .program_destination_i({1'b0,4'd4,sink_queue_id_i[7:0]}),.program_address_i(sink_imem_address_i[16:0]),
+        .program_data_i(sink_data_i[127:0]),.program_strb_i(sink_strb_i[3:0]),.program_last_i(sink_last_i[0]),
+        .program_error_o(raw_fault),.frontend_ready_o(raw_ready),.frontend_idle_o(raw_idle),.done_o(),.busy_o(vxm_busy),
+        .west_from_mem_valid_i(mem_to_vxm_west_valid),
 		.west_from_mem_data_i(mem_to_vxm_west_data),
 		.external_east_valid_i(mem_east_edge_valid_i),
 		.external_east_data_i(mem_east_edge_data_i),
@@ -814,7 +790,7 @@ module lpu_fu_subsystem_cluster #(
 		.conflict_o(vxm_stream_conflict)
 	);
 	end else begin : gen_vxm_passive
-		assign vxm_busy=0;
+		assign vxm_busy=0;assign raw_sink_ready=0;assign raw_fault=0;assign raw_ready=1;assign raw_idle=1;
 		// MEM/MXM-only build: keep the real VXM boundary routing, with
 		// no VXM consumer/producer. No issue queue or ALUs are synthesized.
 		lpu_vxm_stream_bridge #(.TILES(DMA_TILES)) u_stream_bridge (

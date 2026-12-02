@@ -32,7 +32,7 @@ module lpu_qctl_relay_chain #(
 	output logic [QUEUE_COUNT-1:0] queue_loaded_o,
 	output logic [QUEUE_COUNT-1:0] queue_head_valid_o,
 	output logic [QUEUE_COUNT*lpu_qctl_pkg::QCTL_RECORD_WIDTH-1:0] queue_head_record_o,
-	output logic [QUEUE_COUNT-1:0] queue_head_error_o,
+	output logic [QUEUE_COUNT-1:0] queue_head_error_o,queue_step_allowed_o,
 
 	output logic [QUEUE_COUNT-1:0] configure_valid_o,
 	output logic [QUEUE_COUNT*ENTRY_COUNT_WIDTH-1:0] configure_count_o,
@@ -64,7 +64,7 @@ module lpu_qctl_relay_chain #(
 	logic [RELAY_COUNT*QUEUE_COUNT-1:0] relay_queue_loaded;
 	logic [RELAY_COUNT*QUEUE_COUNT-1:0] relay_head_valid;
 	logic [RELAY_COUNT*QUEUE_COUNT*lpu_qctl_pkg::QCTL_RECORD_WIDTH-1:0] relay_head_record;
-	logic [RELAY_COUNT*QUEUE_COUNT-1:0] relay_head_error;
+	logic [RELAY_COUNT*QUEUE_COUNT-1:0] relay_head_error,relay_step;
 	logic [RELAY_COUNT*QUEUE_COUNT-1:0] relay_configure_valid;
 	logic [RELAY_COUNT*QUEUE_COUNT*ENTRY_COUNT_WIDTH-1:0] relay_configure_count;
 	logic [RELAY_COUNT*QUEUE_COUNT*GENERATION_WIDTH-1:0] relay_configure_generation;
@@ -104,7 +104,7 @@ module lpu_qctl_relay_chain #(
 		queue_loaded_o = '0;
 		queue_head_valid_o = '0;
 		queue_head_record_o = '0;
-		queue_head_error_o = '0;
+		queue_head_error_o = '0; queue_step_allowed_o='0;
 		configure_valid_o = '0;
 		configure_count_o = '0;
 		configure_generation_o = '0;
@@ -118,7 +118,8 @@ module lpu_qctl_relay_chain #(
 			queue_head_record_o = queue_head_record_o |
 				relay_head_record[relay_index*QUEUE_COUNT*lpu_qctl_pkg::QCTL_RECORD_WIDTH+:
 				 QUEUE_COUNT*lpu_qctl_pkg::QCTL_RECORD_WIDTH];
-			queue_head_error_o = queue_head_error_o |
+			queue_step_allowed_o |= relay_step[relay_index*QUEUE_COUNT+:QUEUE_COUNT];
+            queue_head_error_o = queue_head_error_o |
 				relay_head_error[relay_index*QUEUE_COUNT+:QUEUE_COUNT];
 			configure_valid_o = configure_valid_o |
 				relay_configure_valid[relay_index*QUEUE_COUNT+:QUEUE_COUNT];
@@ -191,7 +192,7 @@ module lpu_qctl_relay_chain #(
 				.queue_head_record_o(relay_head_record[
 					relay_gen*QUEUE_COUNT*lpu_qctl_pkg::QCTL_RECORD_WIDTH+:
 					 QUEUE_COUNT*lpu_qctl_pkg::QCTL_RECORD_WIDTH]),
-				.queue_head_error_o(relay_head_error[relay_gen*QUEUE_COUNT+:QUEUE_COUNT]),
+				.queue_head_error_o(relay_head_error[relay_gen*QUEUE_COUNT+:QUEUE_COUNT]),.queue_step_allowed_o(relay_step[relay_gen*QUEUE_COUNT+:QUEUE_COUNT]),
 				.configure_valid_o(relay_configure_valid[relay_gen*QUEUE_COUNT+:QUEUE_COUNT]),
 				.configure_count_o(relay_configure_count[
 					relay_gen*QUEUE_COUNT*ENTRY_COUNT_WIDTH+:QUEUE_COUNT*ENTRY_COUNT_WIDTH]),

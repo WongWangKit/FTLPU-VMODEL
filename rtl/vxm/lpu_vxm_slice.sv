@@ -2,6 +2,9 @@ module lpu_vxm_slice #(parameter integer TILES=4) (
   input  logic clk_i,
   input  logic rst_ni,
   input  logic run_i,
+  input tri0 sequential_i,input logic seq_execute_i,input logic [3:0] seq_phase_i,
+  input logic [7:0] seq_immediate_valid_i,input logic [255:0] seq_immediate_i,
+  output wire seq_config_ready_o,seq_execute_ready_o,seq_idle_o,
 
   input  logic [7:0] local_issue_valid_i,
   input  logic [8*lpu_pkg::VXM_LOCAL_MAX_INSTRUCTION_WIDTH-1:0]
@@ -97,6 +100,16 @@ module lpu_vxm_slice #(parameter integer TILES=4) (
   wire bridge_conflict;
 
   wire ctrl_busy;
+  logic [TILES-1:0] repeat_wave;
+  logic [3:0] phase_wave[TILES];
+  assign seq_config_ready_o=tile_config_ready[0] && !row_config_wave[0];
+  assign seq_execute_ready_o=tile_execute_ready[0];
+  assign seq_idle_o=(&tile_idle) && !(|repeat_wave) && !(|tile_execute_wave_q) && !ctrl_busy && !(|row_config_wave);
+  for(genvar t=0;t<TILES;t++)begin:g_repeat
+    if(t==0)begin assign repeat_wave[t]=sequential_i && seq_execute_i && seq_execute_ready_o;assign phase_wave[t]=seq_phase_i;end
+    else always_ff @(posedge clk_i or negedge rst_ni)if(!rst_ni)begin repeat_wave[t]<=0;phase_wave[t]<=0;end
+      else begin repeat_wave[t]<=repeat_wave[t-1];phase_wave[t]<=phase_wave[t-1];end
+  end
   assign busy_o=!( &tile_idle) || (|tile_execute_wave_q) || ctrl_busy || global_issue_valid_i || (|local_issue_valid_i);
   lpu_vxm_control #(.TILES(TILES)) u_control (.busy_o(ctrl_busy),
     .clk_i,
@@ -131,7 +144,7 @@ module lpu_vxm_slice #(parameter integer TILES=4) (
         config_wave_fault = 1'b1;
       // Static scheduling has no retry path. If the command cannot enter the
       // Superlane on its assigned cycle, report a schedule error immediately.
-      if (run_i && tile_execute_wave_q[row] && !tile_execute_ready[row])
+      if (run_i && (tile_execute_wave_q[row] || repeat_wave[row]) && !tile_execute_ready[row])
         execute_wave_fault = 1'b1;
     end
   end
@@ -144,7 +157,7 @@ module lpu_vxm_slice #(parameter integer TILES=4) (
       tile_execute_wave_q <= '0;
       tile_flow_direction_q <= '0;
     end else begin
-      tile_execute_wave_q <= row_config_fire;
+      tile_execute_wave_q <= sequential_i?'0:row_config_fire;
       for (integer row = 0; row < TILES; row++) begin
         if (row_config_fire[row]) begin
           tile_flow_direction_q[row] <= tile_global_config[
@@ -167,9 +180,9 @@ module lpu_vxm_slice #(parameter integer TILES=4) (
           .local_config_active_i(tile_local_valid[row*8 +: 8]),
           .local_config_instruction_i(tile_local_instruction[
             row*8*LOCAL_MAX_WIDTH +: 8*LOCAL_MAX_WIDTH]),
-          .execute_valid_i(tile_execute_wave_q[row] && run_i),
+          .execute_valid_i((tile_execute_wave_q[row] || repeat_wave[row]) && run_i),
           .execute_ready_o(tile_execute_ready[row]),
-          .repeat_control_i(SINGLE_EXECUTE_CONTROL),
+          .repeat_control_i(sequential_i?phase_wave[row]:SINGLE_EXECUTE_CONTROL),
           .config_done_o(tile_config_done[row]),
           .global_config_valid_i(tile_global_config_valid[row]),
           .global_config_i(tile_global_config[
@@ -182,8 +195,8 @@ module lpu_vxm_slice #(parameter integer TILES=4) (
               STREAMS*WORD_WIDTH +: STREAMS*WORD_WIDTH]),
           .stream_consumed_o(tile_stream_consumed[
             row*STREAMS +: STREAMS]),
-          .immediate_valid_i('0),
-          .immediate_data_i('0),
+          .immediate_valid_i(sequential_i?seq_immediate_valid_i:'0),
+          .immediate_data_i(sequential_i?seq_immediate_i:'0),
           .lut_config_valid_i(1'b0),
           .lut_config_bank_i('0),
           .lut_config_input_min_i('0),

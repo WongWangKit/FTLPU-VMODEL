@@ -28,6 +28,7 @@ module lpu_mem_local_imem_frontend #(
 	output logic [lpu_pkg::MEM_INSTRUCTION_WIDTH-1:0] issue_instruction_o,
 	output logic [31:0] issue_cycle_o,
 
+	output wire physical_write_o,
 	output logic configured_o,
 	output logic frontend_ready_o,
 	output logic frontend_idle_o,
@@ -93,6 +94,7 @@ module lpu_mem_local_imem_frontend #(
 	end
 
 	assign queue_rst_ni = rst_ni && !program_reset_i && !clear_i;
+	assign physical_write_o = load_fire && !load_invalid_w;
 	assign configured_o = configured_q;
 	assign load_ready_o = !prime_started_q && imem_load_ready && !fault_q;
 	assign load_fire = load_valid_i && load_ready_o;

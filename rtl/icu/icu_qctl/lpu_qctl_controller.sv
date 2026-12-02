@@ -3,7 +3,7 @@ module lpu_qctl_controller (
 	input logic rst_ni,
 	input logic clear_i,
 	input logic configure_valid_i,
-	input logic run_i,
+	input logic run_i,step_allowed_i,
 	input logic configured_i,
 	input logic primed_i,
 	input logic done_i,
@@ -91,7 +91,7 @@ module lpu_qctl_controller (
 							end
 							else begin
 								sync_arrive_valid_o = 1'b1;
-								state_d = ST_SYNC_WAIT;
+								if(sync_release_valid_i)head_retire_o=1;else state_d = ST_SYNC_WAIT;
 							end
 						end
 						lpu_qctl_pkg::QCTL_OPCODE_WAIT_EVENT: begin
@@ -178,7 +178,8 @@ module lpu_qctl_controller (
 	// is known to be in the future. Missing-but-not-done head state is a safe stall.
 	always_comb begin
 		scheduler_counter_ce_o = 1'b0;
-		if(run_i && configured_i && primed_i && !fault_q && (state_q == ST_IDLE))begin
+		if(run_i && configured_i && primed_i && !fault_q && event_consume_o && step_allowed_i) scheduler_counter_ce_o=1;
+        else if(run_i && configured_i && primed_i && !fault_q && (state_q == ST_IDLE))begin
 			if(done_i)begin
 				scheduler_counter_ce_o = 1'b1;
 			end

@@ -28,15 +28,10 @@ module lpu_mem_subsystem #(
 	input logic [lpu_pkg::MEM_BANKS_PER_HEMISPHERE-1:0] qctl_scheduler_enable_i,
 	input logic [lpu_pkg::MEM_BANKS_PER_HEMISPHERE*32-1:0] qctl_schedule_cycle_i,
 
-	input logic program_valid_i,
-	output logic program_ready_o,
-	input logic program_control_i,
-	input logic [7:0] program_queue_id_i,
-	input logic [16:0] program_address_i,
-	input logic [127:0] program_data_i,
-	input logic [3:0] program_strb_i,
-	input logic program_last_i,
-	output logic program_error_o,
+	input wire [103:0] bank_valid_i,output wire [103:0] bank_ready_o,
+    input wire [6:0] bank_ctl_i,bank_last_i,input wire [27:0] bank_strb_i,
+    input wire [118:0] bank_addr_i,input wire [895:0] bank_data_i,
+    output wire [6:0] physical_writes_o,output wire program_error_o,
 
 	output logic [lpu_pkg::MEM_BANKS_PER_HEMISPHERE-1:0] local_issue_valid_o,
 	output logic [lpu_pkg::MEM_BANKS_PER_HEMISPHERE*lpu_pkg::MEM_INSTRUCTION_WIDTH-1:0] local_issue_instruction_o,
@@ -65,11 +60,10 @@ module lpu_mem_subsystem #(
 	localparam integer QUEUE_COUNT = lpu_pkg::MEM_BANKS_PER_HEMISPHERE;
 	localparam integer ACTIVE_BANKS = ACTIVE_COLUMNS * 2;
 
-	logic write_fire_w;
-	logic prime_fire_w;
-	logic selected_load_ready_w;
-	logic selected_prime_ready_w;
-	logic [QUEUE_COUNT-1:0] load_ready;
+	wire [QUEUE_COUNT-1:0] bank_write,bank_invalid;
+    assign physical_writes_o=7'($countones(bank_write));
+    assign program_error_o=|bank_invalid;
+    logic [QUEUE_COUNT-1:0] load_ready;
 	logic [QUEUE_COUNT-1:0] prime_ready;
 	logic [QUEUE_COUNT-1:0] frontend_ready;
 	logic [QUEUE_COUNT-1:0] frontend_idle;
@@ -86,11 +80,6 @@ module lpu_mem_subsystem #(
 	logic [QUEUE_COUNT*lpu_pkg::MEM_INSTRUCTION_WIDTH-1:0] execution_issue_instruction;
 	logic frontend_rst_ni;
 
-	assign write_fire_w = program_valid_i && program_ready_o &&
-		(program_control_i == PROGRAM_LOAD_WRITE) && (program_strb_i == 4'b0111) &&
-		(program_address_i < IMEM_DEPTH);
-	assign prime_fire_w = program_valid_i && program_ready_o &&
-		(program_control_i == PROGRAM_LOAD_PRIME);
 	assign frontend_rst_ni = rst_ni && !program_reset_i;
 	assign frontends_ready_o = &frontend_ready;
 	assign frontends_idle_o = (&frontend_idle) && (&timed_queue_idle);
@@ -100,35 +89,15 @@ module lpu_mem_subsystem #(
 	assign execution_issue_valid = local_issue_valid_o;
 	assign execution_issue_instruction = local_issue_instruction_o;
 
-	// Queue ID is bank-local within one Hemisphere: slice*2+bank, 0..103.
-	always_comb begin
-		selected_load_ready_w = 1'b0;
-		selected_prime_ready_w = 1'b0;
-		if(program_queue_id_i < ACTIVE_BANKS)begin
-			selected_load_ready_w = load_ready[program_queue_id_i];
-			selected_prime_ready_w = prime_ready[program_queue_id_i];
-		end
-		else begin
-			// Invalid destinations are consumed and reported instead of holding
-			// Program Load in permanent backpressure.
-			selected_load_ready_w = 1'b1;
-			selected_prime_ready_w = 1'b1;
-		end
-		case(program_control_i)
-			PROGRAM_LOAD_WRITE: program_ready_o = selected_load_ready_w;
-			PROGRAM_LOAD_PRIME: program_ready_o = selected_prime_ready_w;
-			default: program_ready_o = 1'b1;
-		endcase
-		program_error_o = program_valid_i && program_ready_o &&
-			((program_queue_id_i >= ACTIVE_BANKS) ||
-			 ((program_control_i == PROGRAM_LOAD_WRITE) &&
-			  ((program_strb_i != 4'b0111) || (program_address_i >= IMEM_DEPTH))));
-	end
-
-	generate
+		generate
 		for(genvar queue_gen = 0; queue_gen < ACTIVE_BANKS; queue_gen++)begin : gen_bank_frontend
 			logic [$clog2(FU_QUEUE_DEPTH+1)-1:0] timed_queue_level;
-			logic frontend_run;
+			localparam integer R=queue_gen/16;
+            wire write_valid=bank_valid_i[queue_gen] && !bank_ctl_i[R];
+            wire prime_valid=bank_valid_i[queue_gen] && bank_ctl_i[R];
+            assign bank_ready_o[queue_gen]=bank_ctl_i[R]?prime_ready[queue_gen]:load_ready[queue_gen];
+            assign bank_invalid[queue_gen]=write_valid && load_ready[queue_gen] && !bank_write[queue_gen];
+            logic frontend_run;
 			logic [31:0] frontend_schedule_cycle;
 
 			// QCTL controls only the selected Bank. The adjacent Bank retains its
@@ -143,11 +112,11 @@ module lpu_mem_subsystem #(
 				.ACTIVE_CONTEXTS(ACTIVE_CONTEXTS)
 			) u_frontend (
 				.clk_i, .rst_ni, .program_reset_i, .clear_i(1'b0),
-				.load_valid_i(write_fire_w && (program_queue_id_i == queue_gen)),
-				.load_ready_o(load_ready[queue_gen]), .load_address_i(program_address_i),
-				.load_data_i(program_data_i), .load_strb_i(program_strb_i),
-				.load_last_i(program_last_i),
-				.prime_valid_i(prime_fire_w && (program_queue_id_i == queue_gen)),
+				.load_valid_i(write_valid),
+				.load_ready_o(load_ready[queue_gen]), .load_address_i(bank_addr_i[R*17+:17]),
+				.load_data_i(bank_data_i[R*128+:128]), .load_strb_i(bank_strb_i[R*4+:4]),
+				.load_last_i(bank_last_i[R]),.physical_write_o(bank_write[queue_gen]),
+				.prime_valid_i(prime_valid),
 				.prime_ready_o(prime_ready[queue_gen]), .run_i(frontend_run),
 				.schedule_cycle_i(frontend_schedule_cycle),
 				.issue_valid_o(frontend_issue_valid[queue_gen]),
@@ -184,7 +153,8 @@ module lpu_mem_subsystem #(
 		// Reduced physical profiles do not instantiate phantom instruction RAMs.
 		// Their global IDs remain reserved and Program Load rejects them above.
 		for(genvar q = ACTIVE_BANKS; q < QUEUE_COUNT; q++)begin : gen_inactive_bank
-			assign load_ready[q] = 1'b1;
+			assign bank_ready_o[q]=1'b1;assign bank_invalid[q]=bank_valid_i[q];assign bank_write[q]=0;
+            assign load_ready[q] = 1'b1;
 			assign prime_ready[q] = 1'b1;
 			assign frontend_ready[q] = 1'b1;
 			assign frontend_idle[q] = 1'b1;
