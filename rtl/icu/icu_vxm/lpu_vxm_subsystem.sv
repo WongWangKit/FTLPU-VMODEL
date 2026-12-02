@@ -38,10 +38,12 @@ module lpu_vxm_subsystem #(
 	logic [7:0] config_valid, config_pop;
 	logic [95:0] dispatch_word[8], config_word[8];
 	logic [31:0] dispatch_cycle[8];
-	logic [6:0] native_local[8];
-	logic [14:0] native_global[8];
-	logic [31:0] native_count[8], native_immediate[8];
-	logic [3:0] native_phase[8];
+	// Packed decoder output buses: every stage is a distinct, visible input to
+	// the shared command mux. Inactive/empty FIFO heads do not contribute phase.
+	logic [7:0][6:0] native_local;
+	logic [7:0][14:0] native_global;
+	logic [7:0][31:0] native_count, native_immediate;
+	logic [7:0][3:0] native_phase;
 	logic [7:0] native_immediate_valid;
 	logic route_legal, route_fault_q, bundle_fault_q;
 	logic [7:0] queue_index;
@@ -184,7 +186,7 @@ module lpu_vxm_subsystem #(
 						bundle_legal = 1'b0;
 					end
 				end
-				if(queue % chain_size == chain_size-1)begin
+				if(config_valid[queue] && queue % chain_size == chain_size-1)begin
 					if(!have_tail)begin
 						bundle_phase = native_phase[queue];
 						have_tail = 1'b1;
