@@ -165,10 +165,3 @@ rtl/dma_native/lpu_transport_native_router.sv
 rtl/integration/lpu_transport_control.sv
 rtl/integration/lpu_peer_subsystem.sv
 rtl/lpu_top.sv
-sim/program_load/program_transport_tb.sv
-sim/program_load/program_mem_native_tb.sv
-sim/program_load/program_frontends_tb.sv
-sim/program_load/program_qctl_tb.sv
-sim/program_load/program_mem_subsystem_tb.sv
-sim/program_load/program_system_tb.sv
-sim/program_load/native_chain_tb.sv
