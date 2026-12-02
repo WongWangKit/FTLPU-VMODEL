@@ -2,6 +2,7 @@
   "projectRoot": "D:\\path\\to\\FTLPU-VMODEL",
   "sourceDirectory": "rtl",
   "filelist": "sim/filelist.f",
+  "primaryFilelistOnly": true,
   "veribleExecutable": "D:\\path\\to\\verible-verilog-syntax.exe",
   "preferredTop": "lpu_top",
   "projectStatusNote": "Local RTL snapshot used by RTL Explorer.",

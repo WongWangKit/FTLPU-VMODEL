@@ -774,13 +774,15 @@ export async function parseProject(config, progress = () => {}) {
   if (!projectStat.isDirectory() || !sourceStat.isDirectory() || !veribleStat.isFile()) throw new Error('Project root, RTL source directory, or Verible executable is invalid.')
 
   progress({ phase: 'inventory', completed: 0, total: 1, message: 'Reading filelist and RTL inventory' })
-  const [filelist, absoluteFiles, git, parserVersion] = await Promise.all([
+  const [filelist, discoveredFiles, git, parserVersion] = await Promise.all([
     parseFilelist(filelistPath, projectRoot),
     listHdlFiles(sourceRoot),
     gitInformation(projectRoot),
     veribleVersion(veribleExecutable),
   ])
   const filelistSet = new Set(filelist.files)
+  // Alternate reference ICUs must not shadow a production definition by path order.
+  const absoluteFiles = config.primaryFilelistOnly ? discoveredFiles.filter((f) => filelistSet.has(toPosix(path.relative(projectRoot, f)))) : discoveredFiles
   const relativeFiles = absoluteFiles.map((file) => toPosix(path.relative(projectRoot, file)))
   const parseResults = await mapLimit(absoluteFiles, config.parseConcurrency ?? 4, async (absoluteFile, index) => {
     const relativeFile = relativeFiles[index]
