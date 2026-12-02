@@ -643,7 +643,7 @@ always @(posedge clk_i) if(file_probe && rst_ni)begin
  if(program_command_write_ready_o && program_command_write_valid_i && program_command_write_opcode_i==PROGRAM_LOADER_LOAD_IMEM)
    $display("REMOTE_DESCRIPTOR bytes=%0d word=%0d mode=%0d AR=%0d",image_bytes,image_word,program_command_write_encoding_mode_i,file_ar);
  if(PRODUCT_RUN && dut.u_fu_subsystems.gen_vxm_execution.u_vxm_subsystem.dispatch_valid!=0)
-   $display("PRODUCT raw issue C%0d mask=%h q0=%h",program_schedule_cycle_o,dut.u_fu_subsystems.gen_vxm_execution.u_vxm_subsystem.dispatch_valid,dut.u_fu_subsystems.gen_vxm_execution.u_vxm_subsystem.dispatch_word[0]);
+   $display("PRODUCT decoded dispatch C%0d mask=%h q0=%h",program_schedule_cycle_o,dut.u_fu_subsystems.gen_vxm_execution.u_vxm_subsystem.dispatch_valid,dut.u_fu_subsystems.gen_vxm_execution.u_vxm_subsystem.dispatch_config[0]);
  if(PRODUCT_RUN && program_running_o && (|dut.local_mem_issue_valid) && program_schedule_cycle_o<103)
    $display("PRODUCT MEM issue C%0d mask=%h",program_schedule_cycle_o,dut.local_mem_issue_valid);
  if(program_fault_o)

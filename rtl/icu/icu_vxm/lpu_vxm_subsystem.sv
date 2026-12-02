@@ -36,7 +36,7 @@ module lpu_vxm_subsystem #(
 	logic [7:0] configured, queue_ready, queue_idle, queue_fault;
 	logic [7:0] load_ready, prime_ready, dispatch_valid, dispatch_ready;
 	logic [7:0] config_valid, config_pop;
-	logic [95:0] dispatch_word[8];
+	logic [90:0] dispatch_config[8];
 	logic [31:0] dispatch_cycle[8];
 	// Packed decoder output buses: every stage is a distinct, visible input to
 	// the shared command mux. Inactive/empty FIFO heads do not contribute phase.
@@ -81,7 +81,7 @@ module lpu_vxm_subsystem #(
 
 	// Every queue owns SRAM, prefetch, NOP cursor and absolute dispatch checks.
 	for(genvar queue = 0; queue < 8; queue++)begin : gen_queue
-		wire [95:0] raw_head;assign dispatch_word[queue]=raw_head;
+		wire [90:0] config_head;assign dispatch_config[queue]=config_head;
 		lpu_vxm_local_imem_frontend #(
 			.QUEUE_ID(queue),
 			.IMEM_DEPTH(IMEM_DEPTH)
@@ -102,7 +102,7 @@ module lpu_vxm_subsystem #(
 			.schedule_cycle_i,
 			.issue_valid_o(dispatch_valid[queue]),
 			.issue_ready_i(dispatch_ready[queue]),
-			.issue_word_o(raw_head),
+			.issue_config_o(config_head),
 			.issue_cycle_o(dispatch_cycle[queue]),
 			.configured_o(configured[queue]),
 			.ready_o(queue_ready[queue]),
@@ -112,7 +112,6 @@ module lpu_vxm_subsystem #(
 
 		// FU configuration buffering precedes execution, with no post-Scheduler
 		// Timed Queue and no combinational issue bypass.
-		wire [6:0] dlocal;wire [14:0] dglobal;wire [31:0] dcount,dimm;wire [3:0] dphase;wire divalid;
 		// Capture the decoded record at the scheduler handshake. The next raw
 		// head may change as soon as dispatch is accepted.
 		lpu_fifo #(
@@ -123,27 +122,11 @@ module lpu_vxm_subsystem #(
 			.rst_ni(local_rst_n),
 			.enqueue_valid_i(dispatch_valid[queue]),
 			.enqueue_ready_o(dispatch_ready[queue]),
-			.enqueue_data_i({dlocal,dglobal,dcount,dphase,divalid,dimm}),
+			.enqueue_data_i(config_head),
 			.dequeue_valid_o(config_valid[queue]),
 			.dequeue_ready_i(config_pop[queue]),
 			.dequeue_data_o({native_local[queue],native_global[queue],native_count[queue],native_phase[queue],native_immediate_valid[queue],native_immediate[queue]}),
 			.level_o()
-		);
-
-		lpu_vxm_sequential_decoder #(
-			.QUEUE_ID(queue)
-		) u_adapter (
-			.word_i(raw_head),
-			.legal_o(),
-			.supported_o(),
-			.nop_o(),
-			.nop_cycles_o(),
-			.local_o(dlocal),
-			.global_o(dglobal),
-			.repeat_count_o(dcount),
-			.repeat_phase_o(dphase),
-			.immediate_valid_o(divalid),
-			.immediate_o(dimm)
 		);
 	end
 

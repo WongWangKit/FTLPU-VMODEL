@@ -16,7 +16,8 @@ module unified_vxm_fp16_tb;
   if(++ticks>280 || fault)$fatal(1,"timeout/fault C%0d issues=%0d outputs=%0d",cy,fired,outputs);
   if(run)begin
    cy<=cy+1;
-   if(dut.dispatch_valid!=0)$display("VXM D C%0d words=%h/%h decoded=%h/%h phase=%h decoderInput=%h control=%h opcode=%h localPin=%h compact=%b",cy,dut.dispatch_word[0],dut.dispatch_word[1],dut.gen_queue[0].dlocal,dut.gen_queue[1].dlocal,dut.gen_queue[1].dphase,dut.gen_queue[1].u_adapter.word_i,dut.gen_queue[1].u_adapter.control,dut.gen_queue[1].u_adapter.opcode,dut.gen_queue[1].u_adapter.local_o,dut.gen_queue[1].u_adapter.compact_exact);
+   if(dut.dispatch_valid!=0)$display("VXM D C%0d records=%h/%h",cy,dut.dispatch_config[0],dut.dispatch_config[1]);
+   if(dut.gen_queue[1].u_frontend.decode_fire)$display("VXM decoded raw=%h config=%h",dut.gen_queue[1].u_frontend.word_data,dut.gen_queue[1].u_frontend.decoded);
    if(dut.command_fire)begin
     $display("VXM C C%0d local=%h global=%h phase=%h count=%0d",cy,dut.bundle_local,dut.bundle_global,dut.bundle_phase,dut.bundle_count);
     if({dut.bundle_local,dut.bundle_global,dut.bundle_phase,dut.bundle_count}!=={56'h4,15'd0,4'b1001,32'd1})$fatal(1,"bad retained VXM decode");
