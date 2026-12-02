@@ -11,8 +11,8 @@ rtl/program_load/lpu_program_epoch_control.sv
 rtl/program_load/lpu_program_axi_read.sv
 rtl/program_load/lpu_program_loader.sv
 rtl/program_load/lpu_program_config_fifo.sv
-rtl/icu/lpu_fifo.sv
-rtl/program_load/lpu_instruction_dma.sv
+rtl/common/lpu_fifo.sv
+rtl/icu/icu_program_load/lpu_instruction_dma.sv
 rtl/program_load/lpu_program_reassembler.sv
 rtl/program_load/lpu_program_word_fifo.sv
 rtl/program_load/lpu_program_load_elastic_stage.sv
@@ -21,8 +21,8 @@ rtl/program_load/lpu_program_load_subsystem.sv
 rtl/program_load/lpu_program_control_system.sv
 rtl/mxm/lpu_mxm_config_pkg.sv
 rtl/mxm/lpu_mxm_backend_isa_pkg.sv
-rtl/mxm/lpu_mxm_isa_pkg.sv
-rtl/icu/lpu_sram.sv
+rtl/icu/icu_mxm/lpu_mxm_isa_pkg.sv
+rtl/common/lpu_sram.sv
 rtl/icu/lpu_slice_imem.sv
 rtl/icu/lpu_slice_imem_fetch.sv
 rtl/vxm/lpu_vxm_raw_queue.sv
