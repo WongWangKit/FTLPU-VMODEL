@@ -128,7 +128,9 @@ logic [255:0] ddr[0:1023]; integer n[12];integer ix=0;
 // through the product AXI reader. Never START with a partial workload.
 bit file_probe=0;integer image_kind,image_q,image_bytes,image_word,image_mode,file_ar=0;
 bit vector_probe=0; integer image_base=0, raw_issues=0,raw_inputs=0,raw_outputs=0,raw_edges=0;
-localparam RAW_ISSUE_CYCLE=PROBE_PRODUCT_GEOMETRY?12:0;
+localparam integer RETURN_GROUPS=(PROBE_PRODUCT_GEOMETRY?lpu_pkg::mem_slices_per_side_for_tiles(PROBE_BYTES/8):(TAP_TEST?16:4))/4;
+localparam integer RETURN_EXTRA=RETURN_GROUPS-1;
+localparam RAW_ISSUE_CYCLE=RETURN_EXTRA;
 bit bad_vector=0;
 logic [15:0] vector_in[64],vector_gold[64];
 logic [255:0] external_ddr[0:65535];
@@ -358,7 +360,7 @@ mem_west_edge_data_i='0;
  event_at(4,2,128'd3+(128'hbc00<<2)+(128'h3c00<<18),1);
  event_at(4,3,128'd3+(128'd13<<2)+(128'h3123456789abc<<40),2);
  event_at(4,10,(128'(vf)<<65)+(128'(1)<<64));
- event_at(4,RUN,3+(4<<8)); // Q0 negate, Q1 bypass
+ event_at(4,RUN+RETURN_EXTRA,3+(4<<8)); // Q0 negate, Q1 bypass
  end
  for(int k=4;k<=11;k++)if(n[k]>0)begin cmd(PROGRAM_LOADER_LOAD_IMEM,k);cmd(PROGRAM_LOADER_WAIT_DMA,k);cmd(PROGRAM_LOADER_COMMIT_QUEUE,k);end
  cmd(PROGRAM_LOADER_END,0);
@@ -452,8 +454,8 @@ for(genvar h=0;h<2;h++)begin:check_hem_srf
       if(shift>=0 && shift<32)mask=1;
       if(bin+17==C+1+3*t)mask=48;
     end
-    if(h==0 && dir==1 && col<=1 && c==RUN+3+t-col)mask=32'hf000f;
-    if(h==1 && dir==0 && bin==RUN+8+t)mask=32'h303;
+    if(h==0 && dir==1 && col<=RETURN_GROUPS && c==RUN+RETURN_EXTRA+3+t-col)mask=32'hf000f;
+    if(h==1 && dir==0 && bin==RUN+RETURN_EXTRA+8+t)mask=32'h303;
     if(valid[idx+:32]!==mask)$fatal(1,"SRF valid C%0d h%0d dir%0d col%0d tile%0d got %h expected %h",c,h,dir,col,t,valid[idx+:32],mask);
     for(int j=0;j<32;j++)if(mask[j])begin
       segment=0;
@@ -512,12 +514,12 @@ always @(posedge clk_i)if(!TAP_TEST && !file_probe && program_running_o)begin
   logic [127:0] d;
   mx=c==CAP+t?3:c==RUN+t?32'h000f000c:0;
   sx=c==RUN+1+t?32'h000f000f:0;
-  sr=c==RUN+3+t?32'h000f000f:0;
-  vx=c==RUN+8+t?32'h303:0;
+  sr=c==RUN+RETURN_EXTRA+3+t?32'h000f000f:0;
+  vx=c==RUN+RETURN_EXTRA+8+t?32'h303:0;
   if(`H.mxm_west_valid[t*32+:32]!==mx || `H.sxm_west_valid[t*32+:32]!==sx ||
      `H.mem_west_valid[t*32+:32]!==sr || `V.produced_valid[(4+t)*32+:32]!==vx ||
      `V.produced_valid[t*32+:32]!==0 ||
-     mem_east_edge_valid_o[(4+t)*32+:32] !== ((c==RUN+25+t)?32'h303:0))
+     mem_east_edge_valid_o[(4+t)*32+:32] !== ((c==RUN+RETURN_EXTRA+25+t)?32'h303:0))
     $fatal(1,"SRF valid mismatch at %0d tile %0d",c,t);
   input_mask=0;
   if(c==P+1+3*t)input_mask=14;
@@ -535,19 +537,19 @@ always @(posedge clk_i)if(!TAP_TEST && !file_probe && program_running_o)begin
   end
   for(int j=0;j<32;j++)if(sr[j] && j>=2 && `H.mem_west_data[(t*32+j)*64+:64]!==0)
     $fatal(1,"companion VXM input at %0d",c);
-  if(c==CAP+t || c==RUN+1+t || c==RUN+3+t || c==RUN+8+t || c==RUN+25+t)begin
+  if(c==CAP+t || c==RUN+1+t || c==RUN+RETURN_EXTRA+3+t || c==RUN+RETURN_EXTRA+8+t || c==RUN+RETURN_EXTRA+25+t)begin
     if(c==CAP+t)d=`H.mxm_west_data[t*2048+:128];
     else if(c==RUN+1+t)d=`H.sxm_west_data[t*2048+:128];
-    else if(c==RUN+3+t)d=`H.mem_west_data[t*2048+:128];
-    else if(c==RUN+8+t)d=`V.produced_data[(4+t)*2048+:128];
+    else if(c==RUN+RETURN_EXTRA+3+t)d=`H.mem_west_data[t*2048+:128];
+    else if(c==RUN+RETURN_EXTRA+8+t)d=`V.produced_data[(4+t)*2048+:128];
     else d=mem_east_edge_data_o[(4+t)*2048+:128];
     $display("data cycle=%0d tile=%0d S01=%016h S00=%016h",c,t,d[127:64],d[63:0]);
-    if(c==RUN+25+t)for(int l=0;l<8;l++)
+    if(c==RUN+RETURN_EXTRA+25+t)for(int l=0;l<8;l++)
       if({d[64+l*8+:8],d[l*8+:8]}!==(16'h8000|bf(32*(8*t+8-l))))
         $fatal(1,"top output cycle=%0d tile=%0d lane=%0d",c,t,l);
   end
   if(c==CAP+t)for(int l=0;l<8;l++)if({`H.mxm_west_data[(t*32+1)*64+l*8+:8],`H.mxm_west_data[t*2048+l*8+:8]}!==bf(32*(8*t+l+1)))$fatal(1,"MXM at %0d",c);
-  if(c==RUN+1+t || c==RUN+3+t)for(int l=0;l<8;l++)begin
+  if(c==RUN+1+t || c==RUN+RETURN_EXTRA+3+t)for(int l=0;l<8;l++)begin
    logic [15:0] actual;
    if(c==RUN+1+t)actual={`H.sxm_west_data[(t*32+1)*64+l*8+:8],`H.sxm_west_data[t*2048+l*8+:8]};
    else actual={`H.mem_west_data[(t*32+1)*64+l*8+:8],`H.mem_west_data[t*2048+l*8+:8]};
