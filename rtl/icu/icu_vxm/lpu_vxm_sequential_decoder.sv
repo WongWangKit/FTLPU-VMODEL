@@ -17,7 +17,11 @@ module lpu_vxm_sequential_decoder #(
 	import lpu_vxm_math_pkg::*;
 	logic [53:0] control;
 	logic [3:0] opcode, lhs, rhs;
-	logic [2:0] native_opcode;
+	wire compact_exact=QUEUE_ID<2 && word_i[95:56]==0 && word_i[1:0]==0 && control[53:51]==0 && control[50:19]==1 &&
+      control[18:17]==0 && control[16:14]==4 && control[13]==(QUEUE_ID==1) && control[12:11]==1 && control[10] &&
+      control[9:7]==(QUEUE_ID==1?1:4) && control[6:4]==(QUEUE_ID==1?0:4) &&
+      (QUEUE_ID==1 ? control[3:0]==0 : (control[3:0]==0 || control[3:0]==4));
+    logic [2:0] native_opcode;
 	logic [1:0] lhs_code, rhs_code, chain;
 	logic head, tail, source_supported;
 	integer chain_size;
@@ -106,6 +110,7 @@ module lpu_vxm_sequential_decoder #(
 				local_o = 7'h26;
 			end
 		end
+        if(compact_exact)local_o={4'b0,word_i[4:2]};
 	end
 
 	// Legal ABI fields and native capability are separate decisions. The native
@@ -150,12 +155,7 @@ module lpu_vxm_sequential_decoder #(
 		repeat_phase_o = {control[13], control[15], control[14], !control[15] || control[16]};
 		// Product r04 compact FP32-compute/FP16-stream exception is bit-exact only
         // for a two-stage NEG/BYPASS chain (no rounding operation).
-        if(QUEUE_ID<2 && word_i[95:56]==0 && word_i[1:0]==0 && control[53:51]==0 && control[50:19]==1 &&
-           control[18:17]==0 && control[16:14]==4 && control[13]==(QUEUE_ID==1) && control[12:11]==1 && control[10] &&
-           control[9:7]==(QUEUE_ID==1?1:4) && control[6:4]==(QUEUE_ID==1?0:4) &&
-           (QUEUE_ID==1 ? control[3:0]==0 : (control[3:0]==0 || control[3:0]==4))) begin
-          supported_o=legal_o; local_o={4'b0,word_i[4:2]};
-        end else supported_o = legal_o && (nop_o ||
+        supported_o = legal_o && (compact_exact || nop_o ||
 			(source_supported && !control[10] && (control[12:11] == 1) &&
 			 !control[51] && (!control[15] || (tail && rhs == 3 &&
 			 (opcode == 1 || opcode == 5)))));
