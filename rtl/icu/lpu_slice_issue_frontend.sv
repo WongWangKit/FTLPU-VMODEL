@@ -46,7 +46,7 @@ module lpu_slice_issue_frontend #(
   wire macro_wr,macro_ready,macro_idle,macro_issue,macro_fault,macro_done;
   wire [$clog2(ACTIVE_CONTEXTS+1)-1:0] active_count;
   wire [2:0] waiting_contexts; // upstream default CONTEXT_FIFO_DEPTH=4
-  wire streaming_prime=(int'(active_count)==ACTIVE_CONTEXTS) && waiting_contexts!=0;
+
   wire [48:0] instr;
   if(QUEUE_KIND>=0)begin:g_macro
     lpu_mxm_macro_frontend #(.QUEUE_KIND(QUEUE_KIND),.ACTIVE_CONTEXTS(ACTIVE_CONTEXTS)) u_macro(
@@ -63,7 +63,7 @@ module lpu_slice_issue_frontend #(
   wire due=primed && !macro_q && wv && run_i && stamp==cycle_i && !invalid;
   assign launch_o=macro_q?macro_issue:due;
   assign wr=macro_q?macro_wr:(due && sink_ready_i);
-  assign ready_o=!invalid && ((!half && count==0) || (primed && (macro_q?(macro_ready || streaming_prime):wv)));
+  assign ready_o=!invalid && ((!half && count==0) || (primed && (macro_q?macro_ready:wv)));
   assign idle_o=(!half && count==0) || (finished && (!macro_q || (macro_done && macro_idle)));
   assign fault_o=invalid || mem_fault || fetch_fault || (macro_q && macro_fault);
   assign payload_o=macro_q?128'(instr):128'(word_data[PAYLOAD_BITS-1:0]);

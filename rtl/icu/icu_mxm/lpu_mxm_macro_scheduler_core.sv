@@ -26,6 +26,7 @@ module lpu_mxm_macro_scheduler_core #(
 	output logic [48:0] issue_instruction_o,
 	output logic [31:0] issue_cycle_o,
 
+	output logic first_refill_safe_o,
 	output logic conflict_o,
 	output logic fault_o,
 	output logic [3:0] fault_code_o,
@@ -43,7 +44,14 @@ module lpu_mxm_macro_scheduler_core #(
 	localparam logic [3:0] FAULT_TIMEBASE = 4'd5;
 
 	logic active_valid_q [0:ACTIVE_CONTEXTS-1];
-	logic [48:0] active_instruction_q [0:ACTIVE_CONTEXTS-1];
+	logic [31:0] active_final_cycle_q [0:ACTIVE_CONTEXTS-1];
+    // A slot retiring at E is free at E+1 and its replacement can issue at E+2.
+    always_comb begin
+      first_refill_safe_o=0;
+      for(int i=0;i<ACTIVE_CONTEXTS;i++) if(active_valid_q[i] &&
+        {1'b0,context_start_cycle_i}>={1'b0,active_final_cycle_q[i]}+33'd2) first_refill_safe_o=1;
+    end
+    logic [48:0] active_instruction_q [0:ACTIVE_CONTEXTS-1];
 	logic [1:0] active_target_q [0:ACTIVE_CONTEXTS-1];
 	logic [12:0] active_operand_q [0:ACTIVE_CONTEXTS-1];
 	logic [12:0] active_outer_operand_q [0:ACTIVE_CONTEXTS-1];
@@ -305,6 +313,7 @@ module lpu_mxm_macro_scheduler_core #(
 			// New Active Context Admission. A retiring slot may be reused on the following cycle.
 			if(context_admit_fire)begin
 				active_valid_q[free_context_slot_w] <= 1'b1;
+				active_final_cycle_q[free_context_slot_w] <= final_issue_cycle_w[31:0];
 				active_instruction_q[free_context_slot_w] <= context_instruction_i;
 				active_target_q[free_context_slot_w] <= context_induction_target_i;
 				active_operand_q[free_context_slot_w] <= context_operand_i;
