@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,parameter bit BG_TEST=0,FORMAL_PROJECTION=0,
- parameter bit PEER_TEST=0,PEER_FULL=PEER_TEST,PEER_SIDE=0, parameter integer PEER_DELAY=0, PRODUCT_ROWS=0,PRODUCT_COLUMNS=52, parameter bit PAIR_NODE=0)(
+ parameter bit PEER_TEST=0,PEER_FULL=PEER_TEST,PEER_SIDE=0, parameter integer PEER_DELAY=0, PRODUCT_ROWS=0,PRODUCT_COLUMNS=52, parameter bit TRANSPORT_MATRIX_WAVE=0,PAIR_NODE=0)(
  input wire pair_clk_i,pair_valid_i,pair_ready_i,pair_quiet_i,pair_arm_i,
  input wire [V*8-1:0] pair_data_i,output wire pair_valid_o,pair_ready_o,output wire [V*8-1:0] pair_data_o);
  import lpu_program_load_pkg::*;
@@ -71,13 +71,14 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
  bit pcmd=0,psend=0,prx=0,ptready=0,pack=0,pquiet=1;bit [14:0] prow=3;bit [4:0] psr=31;
  wire pready,pbusy,pdone,perror,prready,pcredit,ptvalid;wire [2:0] plane;wire [4:0] pout_sr;
  logic [W-1:0] pin;wire [W-1:0] pout;
- lpu_top #(.PRODUCT_PROFILE(PEER_FULL),.ENABLE_PEER(PEER_TEST),.LEGACY_MXM(!PEER_FULL),.ENABLE_QCTL(PAGE_TEST),.PROGRAM_COMMAND_DEPTH(PEER_TEST?32:(FORMAL_PROJECTION?128:8)),
+ int ph,pb;
+ lpu_top #(.TRANSPORT_WAVE(TRANSPORT_MATRIX_WAVE),.PRODUCT_PROFILE(PEER_FULL),.ENABLE_PEER(PEER_TEST),.LEGACY_MXM(!PEER_FULL),.ENABLE_QCTL(PAGE_TEST),.PROGRAM_COMMAND_DEPTH(PEER_TEST?32:(FORMAL_PROJECTION?128:8)),
     .PROGRAM_MEM_IMEM_DEPTH(PRODUCT_ROWS?lpu_pkg::dma_mixed_mem_imem_depth(V):8),
     .PROGRAM_MXM_IMEM_DEPTH(PRODUCT_ROWS?lpu_pkg::dma_mixed_mxm_imem_depth(V):8),
     .T(V/8),.MEM_DEPTH_ROWS(PRODUCT_ROWS?0:64),.ACTIVE_MEM_COLUMNS(PRODUCT_ROWS?PRODUCT_COLUMNS:(FORMAL_PROJECTION?52:(BG_TEST?8:4))),.ENABLE_STATIC_WEIGHTS(BG_TEST),.ENABLE_SXM_VXM_EXECUTION(PEER_FULL),
     .PROGRAM_ACTIVE_CONTEXTS((PEER_TEST||FORMAL_PROJECTION)?4:2),.MXM_ACCUMULATOR_BLOCK_COUNT((PEER_TEST||FORMAL_PROJECTION)?lpu_pkg::MXM_ACCUMULATOR_BLOCK_COUNT:1)) dut (
-    .peer_program_rx_arm_i(PAIR_NODE && pair_arm_i),.peer_link_drained_i(PAIR_NODE?pair_quiet_i:pquiet),.peer_cmd_valid_i(pcmd),.peer_cmd_ready_o(pready),.peer_send_i(psend),.peer_hem_i(PEER_SIDE),
-    .peer_bank_i(7'd2),.peer_row_i(prow),.peer_lane_i(3'd5),.peer_sr_i(psr),
+    .peer_program_rx_arm_i(PAIR_NODE && pair_arm_i),.peer_link_drained_i(PAIR_NODE?pair_quiet_i:pquiet),.peer_cmd_valid_i(pcmd),.peer_cmd_ready_o(pready),.peer_send_i(psend),.peer_hem_i(mode==61?ph[0]:PEER_SIDE),
+    .peer_bank_i(mode==61?pb[6:0]:7'd2),.peer_row_i(prow),.peer_lane_i(3'd5),.peer_sr_i(psr),
     .peer_busy_o(pbusy),.peer_result_o(pdone),.peer_error_o(perror),.peer_result_ready_i(pack),
     .peer_result_lane_o(plane),.peer_result_sr_o(pout_sr),.peer_rx_valid_i(PAIR_NODE?pair_valid_i:prx),.peer_rx_data_i(PAIR_NODE?pair_data_i:pin),
     .peer_rx_ready_o(prready),.peer_rx_credit_o(pcredit),.peer_tx_data_o(pout),.peer_tx_valid_o(ptvalid),.peer_tx_ready_i(PAIR_NODE?pair_ready_i:ptready),
@@ -469,6 +470,106 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
    while(!pdone)@(negedge clk_i);
    if(perror!==bad || plane!=5)$fatal(1,"peer result");
    pack=1;@(negedge clk_i);pack=0;
+ endtask
+ // r04 workload generator uses an external arrival list. Wave owner, actual
+ // leaf byte writes and DDR/Peer acknowledgements are checked, not inferred.
+ int measure=0,od=-1,opid=-1,origin,na[2],cursor[2],seqid,forced,ndelay,pdelay,dack,packwait;
+ int kind[512],arrival[512],rowid[512],hreq[512],bk[512],cnt[512],seq[2][512];
+ int gd,gp,txseen,rxseen,drseen,prseen,dc,pc,finishes,ndone,watch,holdfirst;
+ int fd,rf,tracef,axi_phase_fd,did,pid,lastid,nseq,seedobs,firsttx,win,ddelay_used;bit scheduled=0;
+ function automatic int ce();return $time/10;endfunction
+ function automatic byte pat(int r,int b);return 8'(r*17+(r>>4)*3+b*11+5);endfunction
+ function automatic int baseaddr(int id);return ((kind[id]==1)?32768:0)+rowid[id]*V;endfunction
+ wire pwave=dut.peer_req&&dut.peer_ready,dwave=dut.mem_req&&dut.mem_ready;
+ wire real_peer=dut.WAVE?(dut.wave_live && dut.wave_peer):pbusy;
+ for(genvar hh=0;hh<2;hh++)for(genvar bb=0;bb<2;bb++)for(genvar tt=0;tt<V/8;tt++)begin:g_perf_leaf
+   `define PERF_L dut.u_fu_subsystems.gen_hemisphere[hh].u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[1].u_slice.gen_bank[bb].u_logical_bank.gen_leaf[tt].u_leaf
+   always @(posedge clk_i)if(measure && `PERF_L.cmd_valid_i)begin
+      int id,r;id=real_peer?opid:od;r=`PERF_L.cmd_row_i;
+      if(id<0 || hreq[id]!=hh || bk[id]!=bb+2 || r<rowid[id] || r>=rowid[id]+cnt[id])$fatal(1,"unowned leaf");
+      if(`PERF_L.cmd_opcode_i==1)begin
+        if(!`PERF_L.stream_valid_i || `PERF_L.cmd_stream_idx_i!=(kind[id]==3?19:29))$fatal(1,"leaf write route");
+        for(int b=0;b<8;b++)if(`PERF_L.stream_data_i[b*8+:8]!==pat(r,8*tt+b))$fatal(1,"leaf bytes");
+        $fdisplay(rf,"L %0d %0d %0d %0d",ce()-origin,id,r,tt);
+      end
+   end
+   `undef PERF_L
+ end
+ for(genvar hh=0;hh<2;hh++)begin
+  wire [4*V-1:0] wbus=dut.u_fu_subsystems.gen_hemisphere[hh].u_mem_subsystem.u_mem_wave.west_valid;
+  always @(posedge clk_i)if(measure && real_peer && |wbus)begin
+    if(hh!=dut.peer_hem || !$onehot(wbus))$fatal(1,"peer SR inject");for(int k=0;k<V/8;k++)if(wbus[32*k+:32] && wbus[32*k+:32]!=(1<<19))$fatal(1,"alias");
+  end
+ end
+ task automatic perf_seed(int h,int bank0,int lo,int n);
+   if(n==0)return;for(int i=0;i<n*V;i++)mem[lo*V+i]=pat(lo+i/V,i%V);
+   store=0;hem=h;bank=bank0;row=lo;lane=5;count=n;stride=V;addr=lo*V;tag=999;dv=1;
+   do @(posedge clk_i);while(!dr);@(negedge clk_i);dv=0;result(999,0);
+ endtask
+ task automatic perf_case;
+  int n,c,k,h,b,r,a,l,id,t0,dd,pp,lo,hi,ed,ep;
+  na[0]=0;na[1]=0;cursor[0]=0;cursor[1]=0;finishes=0;watch=0;
+  fd=$fopen("load.txt","r");if(!fd || $fscanf(fd,"%d %d %d %d %d %d %d",n,forced,ndelay,pdelay,dack,packwait,win)!=7)$fatal(1,"load header");
+  rf=$fopen("events.txt","w");tracef=$fopen("cycles.txt","w");axi_phase_fd=$fopen("axi_phase.txt","w");
+  for(int i=0;i<n;i++)begin
+   if($fscanf(fd,"%d %d %d %d %d %d",k,a,h,b,r,l)!=6)$fatal(1,"bad arrival list");
+   id=i;c=k>=2;kind[i]=k;arrival[i]=a;hreq[i]=h;bk[i]=b;rowid[i]=r;cnt[i]=l;seq[c][na[c]]=i;na[c]++;
+   if(k==0)for(int j=0;j<l*V;j++)mem[r*V+j]=pat(r+j/V,j%V);
+  end
+  for(int ih=0;ih<2;ih++)for(int ib=2;ib<=3;ib++)begin
+    lo=65536;hi=0;for(int i=0;i<n;i++)if((kind[i]==1 || kind[i]==2)&&hreq[i]==ih&&bk[i]==ib)begin
+      if(rowid[i]<lo)lo=rowid[i];if(rowid[i]+cnt[i]>hi)hi=rowid[i]+cnt[i];end
+    if(hi>lo)perf_seed(ih,ib,lo,hi-lo);
+  end
+  origin=ce();measure=1;did=-1;pid=-1;lastid=-1;
+  while(finishes<n)begin
+   t0=ce()-origin;
+   for(int q=0;q<2;q++)if(cursor[q]<na[q])begin
+    id=seq[q][cursor[q]];
+    if(t0>=arrival[id] && (!forced || id==finishes))begin
+     if(q==0 && did<0)begin did=id;dv=1;store=kind[id]==1;hem=hreq[id];bank=bk[id];row=rowid[id];lane=5;count=cnt[id];stride=V;addr=baseaddr(id);tag=id;$fdisplay(rf,"O %0d %0d",t0,id);end
+     if(q==1 && pid<0)begin pid=id;pcmd=1;psend=kind[id]==2;ph=hreq[id];pb=bk[id];prow=rowid[id];psr=psend?31:19;$fdisplay(rf,"O %0d %0d",t0,id);end
+    end
+   end
+   // Response latency starts at first opportunity, not at workload time zero.
+   if(od>=0 && drseen<0 && done)drseen=t0;
+   if(opid>=0 && prseen<0 && pdone)prseen=t0;
+   if(opid>=0 && firsttx<0 && (ptvalid || prready))firsttx=t0;
+   ack=done && od>=0 && t0>=drseen+dack;pack=pdone && opid>=0 && t0>=prseen+packwait;
+   if(od>=0 && ddelay_used<0 && (kind[od]==0?qbeats!=0:pending!=0))ddelay_used=t0;
+   ed=win<0?-((37*od+13*(-win)+od*od)%97):ndelay;
+   ep=win<0?(59*opid+7*(-win)+opid*opid)%97:pdelay;
+   hold_r=od>=0 && !kind[od] && (ed>=0?t0<gd+ed:(ddelay_used<0||t0<ddelay_used-ed));
+   hold_b=od>=0 && kind[od]==1 && (ed>=0?t0<gd+ed:(ddelay_used<0||t0<ddelay_used-ed));
+   ptready=opid>=0 && kind[opid]==2 && firsttx>=0 && t0>=firsttx+ep;
+   prx=opid>=0 && kind[opid]==3 && !rxseen && firsttx>=0 && t0>=firsttx+ep;
+   if(prx)for(int j=0;j<V;j++)pin[8*j+:8]=pat(rowid[opid],j);
+   @(posedge clk_i);c=ce()-origin;
+   if(c!=t0)$fatal(1,"edge convention %d %d",c,t0);
+   if((dv&&dr)!==dut.desc_fire || (!dut.WAVE && (pbusy&&(busy||done))) || (dwave && pwave) || isolate || fault)$fatal(1,"owner handshake");
+   if(dwave || pwave)$fdisplay(rf,"S %0d %0d",c,pwave?opid:od);
+   if(dut.native_ret)$fdisplay(rf,"R %0d %0d",c,real_peer?opid:od);
+   $fdisplay(axi_phase_fd,"Q %0d %b%b%b%b%b%b%b%b",c,dut.mem_req,dut.peer_req,dut.same_input,dut.u_transport_context_admission.same_dctx,dut.u_transport_context_admission.same_pctx,dut.give_peer,dut.peer_return,dut.data_return);
+   $fdisplay(tracef,"%0d %0d %0d %0d %0d %b%b%b%b%b%b%b%b%b%b%b%b%b%b%b%b%b%b%b%b%b%b%b%b%b%b%b%b %0d %0d",c,od,opid,did,pid,dv,dr,pcmd,pready,busy,done,pbusy,pdone,dwave,pwave,dut.native_ret,arv&&arr,rv&&rr,awv&&awr,wv&&wr,bv&&br,ptvalid,ptready,prx,prready,pcredit,ack,pack,|dut.leased,dut.program_running_o,dut.endpoint_execution_drained,dut.u_data.enable_i,dut.permit,dut.u_data.rx.level_o,dut.u_data.tx_level);
+   dd=dv&&dr;pp=pcmd&&pready;
+   $fdisplay(axi_phase_fd,"%0d %b%b%b%b%b%b%b%b%b%b",c,arv,arr,rv,rr,awv,awr,wv,wr,bv,br);
+   if(dd)begin if(od>=0)$fatal;od=did;gd=c;drseen=-1;ddelay_used=-1;$fdisplay(rf,"G %0d %0d",c,od);end
+   if(pp)begin if(opid>=0)$fatal;opid=pid;gp=c;prseen=-1;firsttx=-1;rxseen=0;$fdisplay(rf,"G %0d %0d",c,opid);end
+   if(ptvalid&&ptready)for(int j=0;j<V;j++)if(pout[j*8+:8]!==pat(rowid[opid],j))$fatal(1,"tx data");
+   if(prx&&prready)rxseen=1;
+   if(done && (err||rtag!==od))$fatal(1,"dma result");
+   if(pdone && (perror || pout_sr!=(kind[opid]==2?31:19)))$fatal(1,"peer result");
+   if(ack)begin
+    if(kind[od]==1)for(int j=0;j<cnt[od]*V;j++)if(mem[baseaddr(od)+j]!==pat(rowid[od]+j/V,j%V))$fatal(1,"store bytes");
+    $fdisplay(rf,"A %0d %0d",c,od);od=-1;finishes++;
+   end
+   if(pack)begin $fdisplay(rf,"A %0d %0d",c,opid);opid=-1;finishes++;end
+   if(c>80000)$fatal(1,"perf watchdog");
+   @(negedge clk_i);
+   if(dd)begin dv=0;did=-1;cursor[0]++;end
+   if(pp)begin pcmd=0;pid=-1;cursor[1]++;end
+  end
+  $fclose(rf);$fclose(tracef);$fclose(axi_phase_fd);measure=0;$display("PERF PASS n=%0d V=%0d end_edge=%0d wave=%b",n,V,c,dut.WAVE);
  endtask
  task automatic peer_case;
    int old;logic [W-1:0] expected;
@@ -1130,7 +1231,7 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
    img={body,96'h17};for(int b=0;b<48;b++)mem['h8005+b]=img[8*b+:8];
    repeat(5)@(negedge clk_i);rst_ni=1;
    if(PAIR_NODE)disable local_stimulus; // parent drives only local loader/DMA tasks
-   if(mode==60)product_fp16_ddr();else if(t4_mode)t4_program_case();else if(PEER_TEST && mode==41)peer_compute_case();else if(PEER_TEST && mode==40)peer_case();else if(mode==37)expert_recovery();else if(mode==35)p0_indexed();else if(mode==36)p0_expert();else if(mode==30)p0_bounds();else if(mode==32)p0_flow();else if(mode==33)p0_tail();else if(mode==34)p0_per_id();
+   if(mode==61)begin perf_case();$finish;end else if(mode==60)product_fp16_ddr();else if(t4_mode)t4_program_case();else if(PEER_TEST && mode==41)peer_compute_case();else if(PEER_TEST && mode==40)peer_case();else if(mode==37)expert_recovery();else if(mode==35)p0_indexed();else if(mode==36)p0_expert();else if(mode==30)p0_bounds();else if(mode==32)p0_flow();else if(mode==33)p0_tail();else if(mode==34)p0_per_id();
 `ifdef FTLPU_P0_DPI
    else if(mode==31)p0_driver();
 `endif
