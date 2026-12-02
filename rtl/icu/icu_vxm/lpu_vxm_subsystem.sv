@@ -54,9 +54,7 @@ module lpu_vxm_subsystem #(
 	logic [31:0] bundle_count;
 	logic [3:0] bundle_phase;
 	logic bundle_valid, bundle_legal, command_ready, command_fire;
-	logic have_reference, have_tail;
-	logic headers_match;
-	integer chain_size;
+
 	logic config_load, config_ready;
 	logic [7:0] config_active;
 	logic [55:0] config_local;
@@ -145,59 +143,30 @@ module lpu_vxm_subsystem #(
 		);
 	end
 
-	// ConfigLocal[q]/ConfigImmediate[q] view the flattened bundle vectors.
-	// Queues dispatch independently. The scalar native ABI requires complete
-	// chains, uniform Global/repeat count and matching tail phase flags.
-	always_comb begin
-		bundle_local = '0;
-		bundle_immediate = '0;
-		bundle_global = '0;
-		bundle_count = '0;
-		bundle_valid = (configured != 0) && ((config_valid & configured) == configured);
-		have_reference = 1'b0;
-		headers_match = 1'b1;
-		for(integer queue = 0; queue < 8; queue++)begin
-			if(configured[queue] && config_valid[queue])begin
-				bundle_local[queue*7+:7] = native_local[queue];
-				bundle_immediate[queue*32+:32] = native_immediate[queue];
-				if(!have_reference)begin
-					bundle_global = native_global[queue];
-					bundle_count = native_count[queue];
-					have_reference = 1'b1;
-				end
-				else if(native_global[queue] != bundle_global || native_count[queue] != bundle_count)begin
-					headers_match = 1'b0;
-				end
-			end
-		end
-	end
-
-	// Reject incomplete chains and incompatible shared phase flags before any
-	// native configuration is committed. No consumed Local is silently reused.
-	always_comb begin
-		bundle_legal = headers_match;
-		bundle_phase = '0;
-		have_tail = 1'b0;
-		chain_size = (bundle_global[13:12] == 0) ? 2 : ((bundle_global[13:12] == 1) ? 4 : 8);
-		for(integer queue = 0; queue < 8; queue++)begin
-			if(configured[queue])begin
-				for(integer member = 0; member < 8; member++)begin
-					if(member / chain_size == queue / chain_size && !configured[member])begin
-						bundle_legal = 1'b0;
-					end
-				end
-				if(config_valid[queue] && queue % chain_size == chain_size-1)begin
-					if(!have_tail)begin
-						bundle_phase = native_phase[queue];
-						have_tail = 1'b1;
-					end
-					else if(native_phase[queue] != bundle_phase)begin
-						bundle_legal = 1'b0;
-					end
-				end
-			end
-		end
-	end
+    // One constant-index bank per queue. Select only valid FIFO heads. Header and
+    // tail muxes are separate from legality reduction; an empty FIFO may drive X.
+    wire [7:0] heads = configured & config_valid;
+    wire [14:0] ref_global[9];wire [31:0] ref_count[9];wire [3:0] ref_phase[9];
+    wire [7:0] tail_head, incompatible;
+    assign ref_global[8]='0;assign ref_count[8]='0;assign ref_phase[8]='0;
+    assign bundle_global=ref_global[0];assign bundle_count=ref_count[0];assign bundle_phase=ref_phase[0];
+    assign bundle_valid=(configured!=0) && (heads==configured);
+    assign bundle_legal=!(|incompatible);
+    for(genvar q=0;q<8;q++)begin:g_command_bank
+      wire pair_mode=bundle_global[13:12]==0;
+      wire quad_mode=bundle_global[13:12]==1;
+      localparam logic [7:0] PAIR=8'h03<<(2*(q/2)), QUAD=8'h0f<<(4*(q/4));
+      wire [7:0] group_mask=pair_mode?PAIR:quad_mode?QUAD:8'hff;
+      assign ref_global[q]=heads[q]?native_global[q]:ref_global[q+1];
+      assign ref_count[q]=heads[q]?native_count[q]:ref_count[q+1];
+      assign tail_head[q]=heads[q] && (pair_mode?(q%2==1):quad_mode?(q%4==3):(q==7));
+      assign ref_phase[q]=tail_head[q]?native_phase[q]:ref_phase[q+1];
+      assign bundle_local[q*7+:7]=heads[q]?native_local[q]:7'b0;
+      assign bundle_immediate[q*32+:32]=heads[q]?native_immediate[q]:32'b0;
+      assign incompatible[q]=(configured[q] && (configured & group_mask)!=group_mask) ||
+        (heads[q] && (native_count[q]!=bundle_count || native_global[q]!=bundle_global)) ||
+        (tail_head[q] && native_phase[q]!=bundle_phase);
+    end
 
 	lpu_vxm_instruction_controller #(
 		.REPEAT_COUNT_WIDTH(32),
