@@ -334,6 +334,21 @@ mem_west_edge_data_i='0;
    $display("ADMITTED remote VXM queue; no partial START");$finish;
  end
 
+ if($test$plusargs("PHASE_NATIVE"))begin
+   qctl_load_mode_i=1;
+   for(int k=0;k<2;k++)begin
+     @(negedge clk_i);qctl_partition_queue_i=k?224:220;qctl_partition_base_i=k;qctl_partition_count_i=1;
+     qctl_partition_generation_i=1;qctl_partition_valid_i=1;
+     do @(posedge clk_i);while(!qctl_partition_ready_o);
+     @(negedge clk_i);qctl_partition_valid_i=0;qctl_load_address_i=k;
+     qctl_load_data_i=lpu_qctl_pkg::qctl_pack_record(P,lpu_qctl_pkg::QCTL_OPCODE_WAIT_EVENT,9);qctl_load_valid_i=1;
+     do @(posedge clk_i);while(!qctl_load_ready_o);@(negedge clk_i);qctl_load_valid_i=0;
+   end
+   qctl_load_mode_i=0;wait(dut.qctl_queue_active_o[220] && dut.qctl_queue_active_o[224] && dut.u_fu_subsystems.qctl_all_primed);
+   @(negedge clk_i);qctl_event_mask_i[220]=1;qctl_event_mask_i[224]=1;qctl_event_tag_i=9;
+   qctl_event_generation_i=1;qctl_event_phase_i=1;qctl_event_valid_i=1;
+   do @(posedge clk_i);while(!qctl_event_ready_o);@(negedge clk_i);qctl_event_valid_i=0;
+ end
  macro_test=$test$plusargs("MACRO_MXM");
  tap_fp32=$test$plusargs("FP32");tap_drop=$test$plusargs("DROP_PLANE");
  if(TAP_TEST)begin
@@ -377,6 +392,7 @@ mem_west_edge_data_i='0;
    $display("PASS top WriteTap: AXI image -> SXM ICU -> transpose -> SRF -> MEM, 1024 elements, %0d byte planes checked",tap_fp32?4:2);$finish;
  end
  @(negedge clk_i);
+ if($test$plusargs("PHASE_NATIVE") && (nrel!=1 || nparam!=1 || nback==0))$fatal(1,"missing native phase retirement %d/%d/%d",nrel,nparam,nback);
  if(results!=4)$fatal(1,"missing VXM vectors %d",results);
  if(macro_test)$display("PASS all five packed MXM queues: same issue cycles, SRF values and VXM results as native events");
  $display("PASS native chain: 4 tiles x 8 lanes reached the opposite top-level SRF boundary");$finish;
@@ -415,6 +431,18 @@ end
 `define H dut.u_fu_subsystems.gen_hemisphere[0]
 `define V dut.u_fu_subsystems.gen_vxm_execution.u_vxm_subsystem.u_execution
 `define M `H.gen_mxm[0].g_native.u_execution.u_core
+integer nrel=0,nparam=0,nback=0;
+ always @(posedge clk_i)if(rst_ni && $test$plusargs("PHASE_NATIVE"))begin
+   if(qctl_receipt_valid_o)begin nrel++;if(qctl_receipt_generation_o!=1 || qctl_receipt_tag_o!=9)$fatal(1,"bad receipt");
+     $display("QCTL_NATIVE receipt=%0d logical=%0d",qctl_receipt_cycle_o,program_schedule_cycle_o);end
+   if(dut.qctl_wait_event_blocked_o[220] && dut.u_fu_subsystems.qctl_scheduler_enable[220])begin
+     if(!dut.qctl_wait_event_blocked_o[224] || !dut.u_fu_subsystems.qctl_scheduler_enable[224] ||
+         !dut.u_fu_subsystems.launch[0][4] || program_schedule_cycle_o!=P)$fatal(1,"phase not atomic with parameter launch");
+     $display("QCTL_NATIVE release logical=%0d param_launch=1",program_schedule_cycle_o);
+   end
+   if(`H.gen_mxm[0].g_native.u_execution.pv[PROBE_BYTES/8-1])begin nparam++;$display("QCTL_NATIVE param last tile logical=%0d",program_schedule_cycle_o);end
+   if(|`H.gen_mxm[0].g_native.u_execution.back_finished)begin nback++;$display("QCTL_NATIVE backend retire logical=%0d bits=%h",program_schedule_cycle_o,`H.gen_mxm[0].g_native.u_execution.back_finished);end
+ end
 // Inspect the RAM after the program drains, independently of the writer's accounting.
 if(TAP_TEST)for(genvar g=0;g<4;g++)for(genvar b=0;b<8;b++)for(genvar t=0;t<4;t++)begin:g_check_ram
   wire [63:0] rows[0:5];
