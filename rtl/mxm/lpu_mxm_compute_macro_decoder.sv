@@ -23,7 +23,7 @@ module lpu_mxm_compute_macro_decoder #(
 	output logic        fault_o,
 	output logic [3:0]  fault_code_o
 );
-	lpu_mxm_macro_decoder_core #(
+	lpu_mxm_legacy_macro_decoder_core #(
 		.QUEUE_KIND(1),
 		.ACCUMULATOR_ROWS(ACCUMULATOR_ROWS)
 	) u_core (

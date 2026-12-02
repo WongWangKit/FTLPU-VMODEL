@@ -52,7 +52,7 @@ module lpu_program_load_subsystem #(
 
 	output logic west_load_valid_o,
 	input logic west_load_ready_i,
-	output logic [2:0] west_load_control_o,
+	output logic west_load_control_o,
 	output logic [127:0] west_load_data_o,
 	output logic [3:0] west_load_strb_o,
 	output logic [3:0] west_load_target_kind_o,
@@ -62,7 +62,7 @@ module lpu_program_load_subsystem #(
 
 	output logic east_load_valid_o,
 	input logic east_load_ready_i,
-	output logic [2:0] east_load_control_o,
+	output logic east_load_control_o,
 	output logic [127:0] east_load_data_o,
 	output logic [3:0] east_load_strb_o,
 	output logic [3:0] east_load_target_kind_o,
@@ -117,55 +117,10 @@ module lpu_program_load_subsystem #(
 	logic loader_fault;
 	logic [5:0] loader_fault_code;
 
-	// Config FIFO head remains stable until the reassembler accepts burst last.
-	logic config_enqueue_valid;
-	logic config_enqueue_ready;
-	logic config_dequeue_valid;
-	logic config_dequeue_ready;
-	logic [63:0] config_source_address;
-	logic [31:0] config_byte_count;
-	logic [1:0] config_hemisphere;
-	logic [3:0] config_target_kind;
-	logic [7:0] config_queue_id;
-	logic [1:0] config_format;
-	logic [16:0] config_imem_base_address;
-	logic config_image_first;
-	logic config_image_last;
-	logic [15:0] config_expected_word_count;
-	logic [7:0] config_dma_id;
-	logic [$clog2(CONFIG_FIFO_DEPTH+1)-1:0] config_level;
-	logic config_empty;
-
-	// Instruction DMA response stream.
-	logic instruction_dma_command_valid;
-	logic instruction_dma_command_ready;
-	logic dma_response_valid;
-	logic dma_response_ready;
-	logic [DMA_DATA_WIDTH-1:0] dma_response_data;
-	logic [DMA_DATA_WIDTH/8-1:0] dma_response_keep;
-	logic dma_response_last;
-	logic [7:0] dma_response_id;
-	logic dma_response_error;
-	logic instruction_dma_idle;
-	logic instruction_dma_fault;
-	logic [5:0] instruction_dma_fault_code;
-
-	// Reassembled word stream and buffer state.
-	logic reassembler_word_valid;
-	logic reassembler_word_ready;
-	logic [127:0] reassembler_word_data;
-	logic [3:0] reassembler_word_strb;
-	logic [1:0] reassembler_word_hemisphere;
-	logic [3:0] reassembler_word_target_kind;
-	logic [7:0] reassembler_word_queue_id;
-	logic [16:0] reassembler_word_imem_address;
-	logic reassembler_word_last;
-	logic reassembler_idle;
-	logic reassembler_fault;
-	logic [5:0] reassembler_fault_code;
-
-	// Word FIFO to distributor mux.
-	logic word_dequeue_valid;
+	wire path_idle,path_fault;
+  wire [5:0] path_code;
+  wire [14:0] word_key;
+  logic word_dequeue_valid;
 	logic word_dequeue_ready;
 	logic [127:0] word_dequeue_data;
 	logic [3:0] word_dequeue_strb;
@@ -177,7 +132,7 @@ module lpu_program_load_subsystem #(
 	logic word_fifo_empty;
 	logic distributor_input_valid;
 	logic distributor_input_ready;
-	logic [2:0] distributor_input_control;
+	logic distributor_input_control;
 	logic [127:0] distributor_input_data;
 	logic [3:0] distributor_input_strb;
 	logic [1:0] distributor_input_hemisphere;
@@ -203,7 +158,7 @@ module lpu_program_load_subsystem #(
 	// Distributor internal branches are gated by commit-scoreboard capacity before reaching targets.
 	logic distributor_west_valid;
 	logic distributor_west_ready;
-	logic [2:0] distributor_west_control;
+	logic distributor_west_control;
 	logic [127:0] distributor_west_data;
 	logic [3:0] distributor_west_strb;
 	logic [1:0] distributor_west_hemisphere;
@@ -213,7 +168,7 @@ module lpu_program_load_subsystem #(
 	logic distributor_west_last;
 	logic distributor_east_valid;
 	logic distributor_east_ready;
-	logic [2:0] distributor_east_control;
+	logic distributor_east_control;
 	logic [127:0] distributor_east_data;
 	logic [3:0] distributor_east_strb;
 	logic [1:0] distributor_east_hemisphere;
@@ -302,156 +257,29 @@ module lpu_program_load_subsystem #(
 		.fault_code_o(loader_fault_code)
 	);
 
-	// Both valid signals are cross-gated so a DMA command and its config entry fire atomically.
-	assign loader_transaction_ready = instruction_dma_command_ready && config_enqueue_ready;
-	assign instruction_dma_command_valid = loader_transaction_valid && config_enqueue_ready;
-	assign config_enqueue_valid = loader_transaction_valid && instruction_dma_command_ready;
+	// A single transaction carries the physical destination and its encoding through main's load path.
+  lpu_program_load_path #(.DMA_DATA_WIDTH(DMA_DATA_WIDTH),.CONFIG_FIFO_DEPTH(CONFIG_FIFO_DEPTH),
+    .DMA_OUTSTANDING_DEPTH(DMA_OUTSTANDING_DEPTH),.DMA_RX_FIFO_DEPTH(DMA_RX_FIFO_DEPTH),
+    .REASSEMBLY_BUFFER_BYTES(REASSEMBLY_BUFFER_BYTES),.WORD_FIFO_DEPTH(WORD_FIFO_DEPTH),.IMEM_DEPTH(IMEM_DEPTH)) u_load_path (
+    .clk_i,.rst_ni,.clear_i(abort_i),
+    .ctrl_load_txn_valid_i(loader_transaction_valid),.ctrl_load_txn_ready_o(loader_transaction_ready),
+    .ctrl_load_txn_source_address_i(loader_source_address),.ctrl_load_txn_byte_count_i(loader_byte_count),
+    .ctrl_load_txn_scope_i(loader_hemisphere),.ctrl_load_txn_destination_i(transfer_key(loader_hemisphere,loader_target_kind,loader_queue_id)),
+    .ctrl_load_txn_format_i(loader_format),.ctrl_load_txn_imem_base_address_i(loader_imem_base_address),
+    .ctrl_load_txn_image_first_i(loader_image_first),.ctrl_load_txn_image_last_i(loader_image_last),
+    .ctrl_load_txn_expected_word_count_i(loader_expected_word_count),.ctrl_load_txn_dma_id_i(loader_dma_id),
+    .ddr_read_req_valid_o(dma_cmd_valid_o),.ddr_read_req_ready_i(dma_cmd_ready_i),
+    .ddr_read_req_address_o(dma_cmd_address_o),.ddr_read_req_length_o(dma_cmd_length_o),.ddr_read_req_id_o(dma_cmd_id_o),
+    .ddr_read_rsp_valid_i(dma_rsp_valid_i),.ddr_read_rsp_ready_o(dma_rsp_ready_o),.ddr_read_rsp_data_i(dma_rsp_data_i),
+    .ddr_read_rsp_keep_i(dma_rsp_keep_i),.ddr_read_rsp_last_i(dma_rsp_last_i),.ddr_read_rsp_id_i(dma_rsp_id_i),.ddr_read_rsp_error_i(dma_rsp_error_i),
+    .load_word_valid_o(word_dequeue_valid),.load_word_ready_i(word_dequeue_ready),.load_word_data_o(word_dequeue_data),
+    .load_word_strb_o(word_dequeue_strb),.load_word_scope_o(word_dequeue_hemisphere),.load_word_destination_o(word_key),
+    .load_word_imem_address_o(word_dequeue_imem_address),.load_word_last_o(word_dequeue_last),
+    .idle_o(path_idle),.fault_o(path_fault),.fault_code_o(path_code),.generated_word_count_o(generated_word_count_q));
+  assign word_dequeue_target_kind=endpoint_kind(word_key);
+  assign word_dequeue_queue_id=word_key[7:0];
 
-	lpu_program_config_fifo #(
-		.DEPTH(CONFIG_FIFO_DEPTH)
-	) u_config_fifo (
-		.clk_i,
-		.rst_ni(internal_rst_ni),
-		.enqueue_valid_i(config_enqueue_valid),
-		.enqueue_ready_o(config_enqueue_ready),
-		.enqueue_source_address_i(loader_source_address),
-		.enqueue_byte_count_i(loader_byte_count),
-		.enqueue_hemisphere_i(loader_hemisphere),
-		.enqueue_target_kind_i(loader_target_kind),
-		.enqueue_queue_id_i(loader_queue_id),
-		.enqueue_format_i(loader_format),
-		.enqueue_imem_base_address_i(loader_imem_base_address),
-		.enqueue_image_first_i(loader_image_first),
-		.enqueue_image_last_i(loader_image_last),
-		.enqueue_expected_word_count_i(loader_expected_word_count),
-		.enqueue_dma_id_i(loader_dma_id),
-		.dequeue_valid_o(config_dequeue_valid),
-		.dequeue_ready_i(config_dequeue_ready),
-		.dequeue_source_address_o(config_source_address),
-		.dequeue_byte_count_o(config_byte_count),
-		.dequeue_hemisphere_o(config_hemisphere),
-		.dequeue_target_kind_o(config_target_kind),
-		.dequeue_queue_id_o(config_queue_id),
-		.dequeue_format_o(config_format),
-		.dequeue_imem_base_address_o(config_imem_base_address),
-		.dequeue_image_first_o(config_image_first),
-		.dequeue_image_last_o(config_image_last),
-		.dequeue_expected_word_count_o(config_expected_word_count),
-		.dequeue_dma_id_o(config_dma_id),
-		.level_o(config_level),
-		.empty_o(config_empty),
-		.full_o()
-	);
-
-	lpu_instruction_dma #(
-		.DMA_DATA_WIDTH(DMA_DATA_WIDTH),
-		.DMA_ID_WIDTH(8),
-		.OUTSTANDING_DEPTH(DMA_OUTSTANDING_DEPTH),
-		.RX_FIFO_DEPTH(DMA_RX_FIFO_DEPTH)
-	) u_instruction_dma (
-		.clk_i,
-		.rst_ni(internal_rst_ni),
-		.ctrl_dma_cmd_valid_i(instruction_dma_command_valid),
-		.ctrl_dma_cmd_ready_o(instruction_dma_command_ready),
-		.ctrl_dma_cmd_address_i(loader_source_address),
-		.ctrl_dma_cmd_length_i(loader_byte_count),
-		.ctrl_dma_cmd_id_i(loader_dma_id),
-		.ddr_read_req_valid_o(dma_cmd_valid_o),
-		.ddr_read_req_ready_i(dma_cmd_ready_i),
-		.ddr_read_req_address_o(dma_cmd_address_o),
-		.ddr_read_req_length_o(dma_cmd_length_o),
-		.ddr_read_req_id_o(dma_cmd_id_o),
-		.ddr_read_rsp_valid_i(dma_rsp_valid_i),
-		.ddr_read_rsp_ready_o(dma_rsp_ready_o),
-		.ddr_read_rsp_data_i(dma_rsp_data_i),
-		.ddr_read_rsp_keep_i(dma_rsp_keep_i),
-		.ddr_read_rsp_last_i(dma_rsp_last_i),
-		.ddr_read_rsp_id_i(dma_rsp_id_i),
-		.ddr_read_rsp_error_i(dma_rsp_error_i),
-		.reasm_rsp_valid_o(dma_response_valid),
-		.reasm_rsp_ready_i(dma_response_ready),
-		.reasm_rsp_data_o(dma_response_data),
-		.reasm_rsp_keep_o(dma_response_keep),
-		.reasm_rsp_last_o(dma_response_last),
-		.reasm_rsp_id_o(dma_response_id),
-		.reasm_rsp_error_o(dma_response_error),
-		.outstanding_o(),
-		.idle_o(instruction_dma_idle),
-		.fault_o(instruction_dma_fault),
-		.fault_code_o(instruction_dma_fault_code)
-	);
-
-	lpu_program_reassembler #(
-		.DMA_DATA_WIDTH(DMA_DATA_WIDTH),
-		.BUFFER_BYTES(REASSEMBLY_BUFFER_BYTES),
-		.IMEM_DEPTH(IMEM_DEPTH)
-	) u_reassembler (
-		.clk_i,
-		.rst_ni(internal_rst_ni),
-		.config_valid_i(config_dequeue_valid),
-		.config_ready_o(config_dequeue_ready),
-		.config_byte_count_i(config_byte_count),
-		.config_hemisphere_i(config_hemisphere),
-		.config_target_kind_i(config_target_kind),
-		.config_queue_id_i(config_queue_id),
-		.config_format_i(config_format),
-		.config_imem_base_address_i(config_imem_base_address),
-		.config_image_first_i(config_image_first),
-		.config_image_last_i(config_image_last),
-		.config_expected_word_count_i(config_expected_word_count),
-		.config_dma_id_i(config_dma_id),
-		.response_valid_i(dma_response_valid),
-		.response_ready_o(dma_response_ready),
-		.response_data_i(dma_response_data),
-		.response_keep_i(dma_response_keep),
-		.response_last_i(dma_response_last),
-		.response_id_i(dma_response_id),
-		.response_error_i(dma_response_error),
-		.word_valid_o(reassembler_word_valid),
-		.word_ready_i(reassembler_word_ready),
-		.word_data_o(reassembler_word_data),
-		.word_strb_o(reassembler_word_strb),
-		.word_hemisphere_o(reassembler_word_hemisphere),
-		.word_target_kind_o(reassembler_word_target_kind),
-		.word_queue_id_o(reassembler_word_queue_id),
-		.word_imem_address_o(reassembler_word_imem_address),
-		.word_image_last_o(reassembler_word_last),
-		.received_byte_count_o(),
-		.generated_word_count_o(),
-		.idle_o(reassembler_idle),
-		.fault_o(reassembler_fault),
-		.fault_code_o(reassembler_fault_code)
-	);
-
-	lpu_program_word_fifo #(
-		.DEPTH(WORD_FIFO_DEPTH)
-	) u_word_fifo (
-		.clk_i,
-		.rst_ni(internal_rst_ni),
-		.enqueue_valid_i(reassembler_word_valid),
-		.enqueue_ready_o(reassembler_word_ready),
-		.enqueue_data_i(reassembler_word_data),
-		.enqueue_strb_i(reassembler_word_strb),
-		.enqueue_hemisphere_i(reassembler_word_hemisphere),
-		.enqueue_target_kind_i(reassembler_word_target_kind),
-		.enqueue_queue_id_i(reassembler_word_queue_id),
-		.enqueue_imem_address_i(reassembler_word_imem_address),
-		.enqueue_last_i(reassembler_word_last),
-		.dequeue_valid_o(word_dequeue_valid),
-		.dequeue_ready_i(word_dequeue_ready),
-		.dequeue_data_o(word_dequeue_data),
-		.dequeue_strb_o(word_dequeue_strb),
-		.dequeue_hemisphere_o(word_dequeue_hemisphere),
-		.dequeue_target_kind_o(word_dequeue_target_kind),
-		.dequeue_queue_id_o(word_dequeue_queue_id),
-		.dequeue_imem_address_o(word_dequeue_imem_address),
-		.dequeue_last_o(word_dequeue_last),
-		.level_o(),
-		.empty_o(word_fifo_empty),
-		.full_o()
-	);
-
-	// COMMIT_QUEUE records its target only after all prior writes and acknowledgements retire.
+  // COMMIT_QUEUE records its target only after all prior writes and acknowledgements retire.
 	// PRIME is deliberately deferred until loader END so no Frontend observes a partial Program.
 	assign commit_select_w = loader_commit_valid && load_pipeline_idle_w;
 	assign loader_commit_ready = commit_select_w && prime_enqueue_ready;
@@ -596,8 +424,7 @@ module lpu_program_load_subsystem #(
 	assign commit_fault_w = (west_commit_fire && !west_commit_good_w) ||
 		(east_commit_fire && !east_commit_good_w);
 
-	assign load_pipeline_idle_w = instruction_dma_idle && config_empty &&
-		reassembler_idle && word_fifo_empty && distributor_idle &&
+	assign load_pipeline_idle_w = path_idle && distributor_idle &&
 		(west_commit_level == '0) && (east_commit_level == '0);
 	assign instruction_load_done_o = instruction_load_done_q;
 	assign program_start_o = instruction_load_done_q && weight_load_done_i &&
@@ -606,25 +433,19 @@ module lpu_program_load_subsystem #(
 		(prime_fifo_level != '0) || !distributor_idle;
 	assign generated_word_count_o = generated_word_count_q;
 	assign committed_word_count_o = committed_word_count_q;
-	assign error_o = system_fault_q || loader_fault || instruction_dma_fault ||
-		reassembler_fault || distributor_fault || commit_fault_w;
+	assign error_o = system_fault_q || loader_fault || path_fault || distributor_fault || commit_fault_w;
 	assign error_code_o = system_fault_q ? system_fault_code_q :
 		(loader_fault ? loader_fault_code :
-		(instruction_dma_fault ? instruction_dma_fault_code :
-		(reassembler_fault ? reassembler_fault_code :
+		(path_fault ? path_code :
 		(distributor_fault ? distributor_fault_code :
-		(commit_fault_w ? PROGRAM_FAULT_COMMIT : PROGRAM_FAULT_NONE)))));
+		(commit_fault_w ? PROGRAM_FAULT_COMMIT : PROGRAM_FAULT_NONE))));
 
 	// Completion counts are based on accepted words and matching target acknowledgements.
 	always_ff @(posedge clk_i or negedge internal_rst_ni) begin
 		if(!internal_rst_ni)begin
-			generated_word_count_q <= '0;
 			committed_word_count_q <= '0;
 		end
 		else begin
-			if(reassembler_word_valid && reassembler_word_ready)begin
-				generated_word_count_q <= generated_word_count_q + 1'b1;
-			end
 			case({west_commit_good_w, east_commit_good_w})
 				2'b10, 2'b01: committed_word_count_q <= committed_word_count_q + 1'b1;
 				2'b11: committed_word_count_q <= committed_word_count_q + 2'd2;
@@ -654,13 +475,9 @@ module lpu_program_load_subsystem #(
 				system_fault_q <= 1'b1;
 				system_fault_code_q <= loader_fault_code;
 			end
-			else if(instruction_dma_fault)begin
-				system_fault_q <= 1'b1;
-				system_fault_code_q <= instruction_dma_fault_code;
-			end
-			else if(reassembler_fault)begin
-				system_fault_q <= 1'b1;
-				system_fault_code_q <= reassembler_fault_code;
+			else if(path_fault)begin
+        system_fault_q <= 1'b1;
+        system_fault_code_q <= path_code;
 			end
 			else if(distributor_fault)begin
 				system_fault_q <= 1'b1;

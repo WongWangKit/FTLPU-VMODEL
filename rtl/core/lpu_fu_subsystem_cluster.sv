@@ -12,7 +12,7 @@ module lpu_fu_subsystem_cluster #(
 	parameter bit LEGACY_MXM=0, LEGACY_VECTOR_ARRAY=1,
 	parameter bit ENABLE_QCTL = 1'b0,
 	parameter bit ENABLE_SXM_VXM_EXECUTION = 1'b1,
-	parameter integer QCTL_QUEUE_COUNT = 220,
+	parameter integer QCTL_QUEUE_COUNT = 228,
 	parameter integer QCTL_POOL_DEPTH = 512,
 	parameter integer QCTL_QUEUE_ENTRY_LIMIT = 16,
 	parameter integer QCTL_CACHE_DEPTH = 4,
@@ -28,7 +28,7 @@ module lpu_fu_subsystem_cluster #(
 	input logic segment_retired_i,
 	input logic [1:0] endpoint_load_valid_i,
 	output logic [1:0] endpoint_load_ready_o,
-	input logic [5:0] endpoint_load_control_i,
+	input logic [1:0] endpoint_load_control_i,
 	input logic [255:0] endpoint_load_data_i,
 	input logic [7:0] endpoint_load_strb_i,
 	input logic [7:0] endpoint_load_target_kind_i,
@@ -178,9 +178,9 @@ module lpu_fu_subsystem_cluster #(
 	    wire fire=endpoint_load_valid_i[0] && endpoint_load_ready_o[0];
 	    wire hit=fire && endpoint_load_target_kind_i[3:0]==PROGRAM_VXM_RAW96 &&
 	             endpoint_load_queue_id_i[7:0]==q;
-	    wire [2:0] ctl=endpoint_load_control_i[2:0];
+	    wire ctl=endpoint_load_control_i[0];
 	    lpu_vxm_raw_queue #(.DEPTH(VXM_IMEM_DEPTH)) u_queue(
-	      .clk_i,.rst_ni,.clear_i(program_reset_i || (fire && (ctl==PROGRAM_LOAD_CLEAR || ctl==PROGRAM_LOAD_ABORT))),
+	      .clk_i,.rst_ni,.clear_i(program_reset_i),
 	      .write_i(hit && ctl==PROGRAM_LOAD_WRITE),.prime_i(hit && ctl==PROGRAM_LOAD_PRIME),
 	      .last_i(endpoint_load_last_i[0]),.run_i(execution_run),.addr_i(endpoint_load_imem_address_i[16:0]),
 	      .strb_i(endpoint_load_strb_i[3:0]),.data_i(endpoint_load_data_i[95:0]),.configured_o(raw_cfg[q]),
@@ -190,7 +190,9 @@ module lpu_fu_subsystem_cluster #(
 	    assign {raw_ready[q],raw_idle[q]}=2'b11;
 	  end
 	end
-	for(genvar h=0;h<2;h++)begin:g_native_sched
+	logic [QCTL_QUEUE_COUNT-1:0] qctl_scheduler_enable;
+    logic [QCTL_QUEUE_COUNT*32-1:0] qctl_queue_cycle;
+    for(genvar h=0;h<2;h++)begin:g_native_sched
 	  for(genvar q=0;q<13;q++)begin:g_queue
 	    localparam K=q==0?5:q==1?6:q==2?4:7+(q-3)%5;
 	    localparam ID=q<3?0:(q-3)/5;
@@ -199,7 +201,7 @@ module lpu_fu_subsystem_cluster #(
         wire packed_macro=q>=3 && endpoint_load_target_kind_i[h*4+:4]==M;
         wire addressed=(packed_macro || endpoint_load_target_kind_i[h*4+:4]==K) && endpoint_load_queue_id_i[h*8+:8]==ID;
 	    wire fire=endpoint_load_valid_i[h] && endpoint_load_ready_o[h];
-	    wire [2:0] ctl=endpoint_load_control_i[h*3+:3];
+	    wire ctl=endpoint_load_control_i[h];
 	    if(q<3)begin assign lr[h][q]=1;assign er[h][q]=1;end
 	    localparam WIDTH=q==0?128:q==1?81:q==2?90:
 	        K==PROGRAM_NATIVE_WEIGHT?lpu_mxm_isa_pkg::LOAD_INSTRUCTION_BITS:
@@ -208,15 +210,31 @@ module lpu_fu_subsystem_cluster #(
 	        K==PROGRAM_NATIVE_COMPUTE?lpu_mxm_isa_pkg::COMPUTE_INSTRUCTION_BITS:
 	        lpu_mxm_backend_isa_pkg::BACKEND_INSTRUCTION_BITS;
 	    assign enqueue[h][q]=(q>=3) && launch[h][q];
-        if ((q<3 && ENABLE_SXM_VXM_EXECUTION && (q!=2 || h==0)) ||
+        localparam integer QID=(K==7?208:K==8?220:K==9?212:K==10?216:224)+2*h+ID;
+        wire local_run;
+        wire [31:0] local_cycle;
+        if(q>=3 && QID<QCTL_QUEUE_COUNT)begin:g_queue_clock
+          assign local_run=execution_run && (!qctl_queue_active_o[QID] || qctl_scheduler_enable[QID]);
+          assign local_cycle=qctl_queue_active_o[QID]?qctl_queue_cycle[32*QID+:32]:schedule_cycle_q;
+        end else begin
+          assign local_run=execution_run; assign local_cycle=schedule_cycle_q;
+        end
+        if(q<2 && ENABLE_SXM_VXM_EXECUTION)begin:g_sxm_calendar
+          lpu_sxm_native_issue_calendar #(.DEPTH(lpu_program_load_pkg::NATIVE_EVENT_DEPTH),.PAYLOAD_BITS(WIDTH),.AUX_BITS(q==0?7:0)) u_calendar (
+            .clk_i,.rst_ni(rst_ni && !program_reset_i),.write_i(fire && addressed && ctl==PROGRAM_LOAD_WRITE),
+            .prime_i(fire && addressed && ctl==PROGRAM_LOAD_PRIME),.run_i(local_run),.cycle_i(local_cycle),
+            .address_i(endpoint_load_imem_address_i[h*17+:17]),.data_i(endpoint_load_data_i[h*128+:128]),
+            .strb_i(endpoint_load_strb_i[h*4+:4]),.last_i(endpoint_load_last_i[h]),.issue_o(launch[h][q]),
+            .payload_o(word_q[h][q]),.auxiliary_o(aux_q[h][q]),.ready_o(cal_ready[h][q]),.idle_o(cal_idle[h][q]),.fault_o(cal_fault[h][q]));
+        end else if ((q==2 && ENABLE_SXM_VXM_EXECUTION && h==0) ||
             (q>=3 && !LEGACY_MXM && ID<ACTIVE_MXMS)) begin:g_icu
         lpu_slice_issue_frontend #(.QUEUE_KIND(KIND),.MACRO_DEPTH(MXM_IMEM_DEPTH),.ACTIVE_CONTEXTS(ACTIVE_CONTEXTS),.PAYLOAD_BITS(WIDTH),.AUX_BITS(q==0?7:q==2?2:0)) u_issue_frontend(
-	      .clk_i,.rst_ni,.clear_i(program_reset_i || (fire && (ctl==PROGRAM_LOAD_CLEAR || ctl==PROGRAM_LOAD_ABORT))),
+	      .clk_i,.rst_ni,.clear_i(program_reset_i),
 	      .write_i(fire && addressed && ctl==PROGRAM_LOAD_WRITE),.prime_i(fire && addressed && ctl==PROGRAM_LOAD_PRIME),
 	      .addr_i(endpoint_load_imem_address_i[h*17+:17]),.data_i(endpoint_load_data_i[h*128+:128]),
 	      .strb_i(endpoint_load_strb_i[h*4+:4]),.last_i(endpoint_load_last_i[h]),
-	      .macro_i(packed_macro),.run_i(execution_run),
-	      .cycle_i(schedule_cycle_q),.sink_ready_i(er[h][q] && lr[h][q]),
+	      .macro_i(packed_macro),.run_i(local_run),
+	      .cycle_i(local_cycle),.sink_ready_i(er[h][q] && lr[h][q]),
 	      .payload_o(word_q[h][q]),.aux_o(aux_q[h][q]),.launch_o(launch[h][q]),
 	      .ready_o(cal_ready[h][q]),.idle_o(cal_idle[h][q]),.fault_o(cal_fault[h][q]));
         end else begin
@@ -225,8 +243,8 @@ module lpu_fu_subsystem_cluster #(
         end
 	  end
 	end
-	logic [QCTL_QUEUE_COUNT-1:0] qctl_scheduler_enable;
-	logic [QCTL_QUEUE_COUNT*32-1:0] qctl_queue_cycle;
+	
+	
 	logic qctl_all_primed;
 	logic qctl_all_done;
 
@@ -371,34 +389,25 @@ module lpu_fu_subsystem_cluster #(
 				default: selected_valid_w[hemisphere] = 1'b0;
 			endcase
 
-			if((endpoint_load_control_i[hemisphere*3+:3] == PROGRAM_LOAD_CLEAR) ||
-				(endpoint_load_control_i[hemisphere*3+:3] == PROGRAM_LOAD_ABORT))begin
-				selected_valid_w[hemisphere] = 1'b1;
-				selected_ready_w[hemisphere] = 1'b1;
-			end
 
 			endpoint_load_ready_o[hemisphere] = selected_ready_w[hemisphere] &&
-				((endpoint_load_control_i[hemisphere*3+:3] != PROGRAM_LOAD_WRITE) ||
+				((endpoint_load_control_i[hemisphere] != PROGRAM_LOAD_WRITE) ||
 				 !commit_valid_q[hemisphere] || endpoint_commit_ready_i[hemisphere]);
 			write_fire_w[hemisphere] = endpoint_load_valid_i[hemisphere] &&
 				endpoint_load_ready_o[hemisphere] &&
-				(endpoint_load_control_i[hemisphere*3+:3] == PROGRAM_LOAD_WRITE);
+				(endpoint_load_control_i[hemisphere] == PROGRAM_LOAD_WRITE);
 
 			mem_program_valid[hemisphere] = endpoint_load_valid_i[hemisphere] &&
 				endpoint_load_ready_o[hemisphere] &&
 				(((endpoint_load_target_kind_i[hemisphere*4+:4] == PROGRAM_TARGET_MEM) &&
-				  selected_valid_w[hemisphere]) ||
-				 (endpoint_load_control_i[hemisphere*3+:3] == PROGRAM_LOAD_CLEAR) ||
-				 (endpoint_load_control_i[hemisphere*3+:3] == PROGRAM_LOAD_ABORT));
+				  selected_valid_w[hemisphere]));
 
 			for(integer local_mxm = 0; local_mxm < 2; local_mxm = local_mxm + 1)begin
 				mxm_program_valid[hemisphere*2+local_mxm] = endpoint_load_valid_i[hemisphere] &&
 					endpoint_load_ready_o[hemisphere] &&
 					(((endpoint_load_target_kind_i[hemisphere*4+:4] >= PROGRAM_TARGET_MXM_LOAD) &&
 					  (endpoint_load_target_kind_i[hemisphere*4+:4] <= PROGRAM_TARGET_MXM_COMPUTE) &&
-					  (endpoint_load_queue_id_i[hemisphere*8+:8] == local_mxm)) ||
-					 (endpoint_load_control_i[hemisphere*3+:3] == PROGRAM_LOAD_CLEAR) ||
-					 (endpoint_load_control_i[hemisphere*3+:3] == PROGRAM_LOAD_ABORT));
+					  (endpoint_load_queue_id_i[hemisphere*8+:8] == local_mxm)));
 			end
 
 			write_error_w[hemisphere] = write_fire_w[hemisphere] &&
@@ -413,10 +422,9 @@ module lpu_fu_subsystem_cluster #(
 				   (endpoint_load_imem_address_i[hemisphere*17+:17] >= MXM_IMEM_DEPTH))));
 			route_error_fire_w[hemisphere] = endpoint_load_valid_i[hemisphere] &&
 				endpoint_load_ready_o[hemisphere] &&
-				(((endpoint_load_control_i[hemisphere*3+:3] == PROGRAM_LOAD_PRIME) &&
+				(((endpoint_load_control_i[hemisphere] == PROGRAM_LOAD_PRIME) &&
 				  !selected_valid_w[hemisphere]) ||
-				 (endpoint_load_control_i[hemisphere*3+:3] > PROGRAM_LOAD_ABORT) ||
-				 ((endpoint_load_control_i[hemisphere*3+:3] != PROGRAM_LOAD_WRITE) &&
+				 ((endpoint_load_control_i[hemisphere] != PROGRAM_LOAD_WRITE) &&
 				  ((endpoint_load_data_i[hemisphere*128+:128] != '0) ||
 				   (endpoint_load_strb_i[hemisphere*4+:4] != '0))));
 		end
@@ -544,7 +552,7 @@ module lpu_fu_subsystem_cluster #(
 					lpu_pkg::MEM_BANKS_PER_HEMISPHERE*32]),
 				.program_valid_i(mem_program_valid[HEMISPHERE_INDEX]),
 				.program_ready_o(mem_program_ready[HEMISPHERE_INDEX]),
-				.program_control_i(endpoint_load_control_i[HEMISPHERE_INDEX*3+:3]),
+				.program_control_i(endpoint_load_control_i[HEMISPHERE_INDEX]),
 				.program_queue_id_i(endpoint_load_queue_id_i[HEMISPHERE_INDEX*8+:8]),
 				.program_address_i(endpoint_load_imem_address_i[HEMISPHERE_INDEX*17+:17]),
 				.program_data_i(endpoint_load_data_i[HEMISPHERE_INDEX*128+:128]),
@@ -682,7 +690,7 @@ module lpu_fu_subsystem_cluster #(
 						qctl_queue_cycle[(QCTL_MXM_LOAD_BASE+MXM_INDEX)*32+:32]}),
 					.program_valid_i(mxm_program_valid[MXM_INDEX]),
 					.program_ready_o(mxm_program_ready[MXM_INDEX]),
-					.program_control_i(endpoint_load_control_i[HEMISPHERE_INDEX*3+:3]),
+					.program_control_i(endpoint_load_control_i[HEMISPHERE_INDEX]),
 					.program_target_kind_i(endpoint_load_target_kind_i[HEMISPHERE_INDEX*4+:4]),
 					.program_address_i(endpoint_load_imem_address_i[HEMISPHERE_INDEX*17+:17]),
 					.program_data_i(endpoint_load_data_i[HEMISPHERE_INDEX*128+:128]),

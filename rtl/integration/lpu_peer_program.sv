@@ -3,7 +3,7 @@
 // One entry per endpoint, one bank's ordered MEM iMEM. Execution and PRIME are
 // separate; no external command/row/SR input can substitute for these iMEMs.
 module lpu_peer_program #(parameter W=256, ROWS=8192,BANKS=104)(
- input logic clk_i,rst_ni,clear_i,halt_i,load_i,input logic [2:0] control_i,
+ input logic clk_i,rst_ni,clear_i,halt_i,load_i,input logic control_i,
  input logic [7:0] queue_i,input logic [16:0] address_i,input logic [95:0] word_i,
  input logic last_i,complete_i,start_i,
  output logic configured_o,busy_o,fault_o,rx_only_ready_o,

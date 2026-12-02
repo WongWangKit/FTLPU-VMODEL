@@ -27,7 +27,7 @@ module lpu_mxm_load_macro_decoder (
 	assign context_instruction_o = core_instruction[28:0];
 	assign context_operand_o = core_operand[1:0];
 
-	lpu_mxm_macro_decoder_core #(
+	lpu_mxm_legacy_macro_decoder_core #(
 		.QUEUE_KIND(0)
 	) u_core (
 		.clk_i,

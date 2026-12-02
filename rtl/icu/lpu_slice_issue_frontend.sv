@@ -30,14 +30,14 @@ module lpu_slice_issue_frontend #(
         (!half && (last_i || |(data_i>>PAYLOAD_BITS))) ||
         (half && ((|(data_i>>(32+AUX_BITS))) || (count!=0 && data_i[31:0]<=previous)))));
   wire start_fetch=prime_i && sealed_q && !primed && macro_i==macro_q;
-  lpu_slice_imem #(.WORD_WIDTH(W),.DEPTH(DEPTH)) u_imem(
+  lpu_mxm_local_imem #(.WORD_WIDTH(W),.DEPTH(DEPTH)) u_imem(
     .clk_i,.rst_ni(reset_n),.load_mode_i(!primed),
     .load_valid_i(write_i && !bad_write && (macro_i || half)),.load_ready_o(room),
     .load_address_i(macro_i?addr_i[AW-1:0]:AW'(count)),.load_data_i(macro_i?W'(data_i):packed_event),
     .request_valid_i(rv),.request_ready_o(rr),.request_address_i(ra),.request_last_i(rl),
     .response_valid_o(pv),.response_ready_i(pr),.response_data_o(rd),.response_last_o(pl),
     .outstanding_o(),.idle_o(),.fault_o(mem_fault));
-  lpu_slice_imem_fetch #(.WORD_WIDTH(W),.IMEM_DEPTH(DEPTH)) u_fetch(
+  lpu_mxm_imem_fetch #(.WORD_WIDTH(W),.IMEM_DEPTH(DEPTH)) u_fetch(
     .clk_i,.rst_ni(reset_n),.start_valid_i(start_fetch),.start_ready_o(sr),
     .start_base_address_i(base),.start_word_count_i(count),.request_valid_o(rv),.request_ready_i(rr),
     .request_address_o(ra),.request_last_o(rl),.response_valid_i(pv),.response_ready_o(pr),
@@ -49,7 +49,7 @@ module lpu_slice_issue_frontend #(
   wire streaming_prime=(int'(active_count)==ACTIVE_CONTEXTS) && waiting_contexts!=0;
   wire [48:0] instr;
   if(QUEUE_KIND>=0)begin:g_macro
-    lpu_five_macro_frontend #(.QUEUE_KIND(QUEUE_KIND),.ACTIVE_CONTEXTS(ACTIVE_CONTEXTS)) u_macro(
+    lpu_mxm_macro_frontend #(.QUEUE_KIND(QUEUE_KIND),.ACTIVE_CONTEXTS(ACTIVE_CONTEXTS)) u_macro(
       .clk_i,.rst_ni(reset_n),.run_i(run_i && macro_q),.prime_i(primed && !run_i && macro_q),
       .schedule_cycle_i(cycle_i),.fetch_word_valid_i(wv && macro_q),.fetch_word_ready_o(macro_wr),
       .fetch_word_i(128'(word_data)),.fetch_word_last_i(wl),.issue_valid_o(macro_issue),

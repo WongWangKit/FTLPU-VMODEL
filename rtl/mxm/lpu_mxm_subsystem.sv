@@ -23,7 +23,7 @@ module lpu_mxm_subsystem #(
 
 	input logic program_valid_i,
 	output logic program_ready_o,
-	input logic [2:0] program_control_i,
+	input logic program_control_i,
 	input logic [3:0] program_target_kind_i,
 	input logic [16:0] program_address_i,
 	input logic [127:0] program_data_i,
@@ -61,7 +61,6 @@ module lpu_mxm_subsystem #(
     /* verilator hier_block */
 	import lpu_program_load_pkg::*;
 
-	logic clear_fire_w;
 	logic write_fire_w;
 	logic prime_fire_w;
 	logic load_load_ready;
@@ -124,14 +123,12 @@ module lpu_mxm_subsystem #(
 	logic [2:0] frontend_run;
 	logic [3*32-1:0] frontend_schedule_cycle;
 
-	assign clear_fire_w = program_valid_i && program_ready_o &&
-		((program_control_i == PROGRAM_LOAD_CLEAR) || (program_control_i == PROGRAM_LOAD_ABORT));
 	assign write_fire_w = program_valid_i && program_ready_o &&
 		(program_control_i == PROGRAM_LOAD_WRITE) &&
 		(program_strb_i == 4'b1111) && (program_address_i < IMEM_DEPTH);
 	assign prime_fire_w = program_valid_i && program_ready_o &&
 		(program_control_i == PROGRAM_LOAD_PRIME);
-	assign frontend_rst_ni = rst_ni && !program_reset_i && !clear_fire_w;
+	assign frontend_rst_ni = rst_ni && !program_reset_i;
 	// Stream order is Load, Dequant, Compute. Each stream may independently
 	// freeze its Queue-local time at a QCTL boundary.
 	generate
@@ -161,18 +158,13 @@ module lpu_mxm_subsystem #(
 				dequant_prime_ready : dequant_load_ready;
 			PROGRAM_TARGET_MXM_COMPUTE: program_ready_o = program_control_i == PROGRAM_LOAD_PRIME ?
 				compute_prime_ready : compute_load_ready;
-			default: program_ready_o = (program_control_i == PROGRAM_LOAD_CLEAR) ||
-				(program_control_i == PROGRAM_LOAD_ABORT);
+			default: program_ready_o = 1'b1; // consume an invalid target and report error
 		endcase
-		if((program_control_i == PROGRAM_LOAD_CLEAR) || (program_control_i == PROGRAM_LOAD_ABORT))begin
-			program_ready_o = 1'b1;
-		end
 		program_error_o = program_valid_i && program_ready_o &&
 			(((program_target_kind_i < PROGRAM_TARGET_MXM_LOAD) ||
 			  (program_target_kind_i > PROGRAM_TARGET_MXM_COMPUTE)) ||
 			 ((program_control_i == PROGRAM_LOAD_WRITE) &&
-			  ((program_strb_i != 4'b1111) || (program_address_i >= IMEM_DEPTH))) ||
-			 (program_control_i > PROGRAM_LOAD_ABORT));
+			  ((program_strb_i != 4'b1111) || (program_address_i >= IMEM_DEPTH))));
 	end
 
 	lpu_mxm_local_imem_frontend #(
@@ -181,7 +173,7 @@ module lpu_mxm_subsystem #(
 		.IMEM_DEPTH(IMEM_DEPTH),
 		.ACTIVE_CONTEXTS(ACTIVE_CONTEXTS)
 	) u_load_frontend (
-		.clk_i, .rst_ni, .program_reset_i, .clear_i(clear_fire_w),
+		.clk_i, .rst_ni, .program_reset_i, .clear_i(1'b0),
 		.load_valid_i(write_fire_w && (program_target_kind_i == PROGRAM_TARGET_MXM_LOAD)),
 		.load_ready_o(load_load_ready), .load_address_i(program_address_i),
 		.load_data_i(program_data_i), .load_strb_i(program_strb_i), .load_last_i(program_last_i),
@@ -199,7 +191,7 @@ module lpu_mxm_subsystem #(
 		.IMEM_DEPTH(IMEM_DEPTH),
 		.ACTIVE_CONTEXTS(ACTIVE_CONTEXTS)
 	) u_dequant_frontend (
-		.clk_i, .rst_ni, .program_reset_i, .clear_i(clear_fire_w),
+		.clk_i, .rst_ni, .program_reset_i, .clear_i(1'b0),
 		.load_valid_i(write_fire_w && (program_target_kind_i == PROGRAM_TARGET_MXM_DEQUANT)),
 		.load_ready_o(dequant_load_ready), .load_address_i(program_address_i),
 		.load_data_i(program_data_i), .load_strb_i(program_strb_i), .load_last_i(program_last_i),
@@ -217,7 +209,7 @@ module lpu_mxm_subsystem #(
 		.IMEM_DEPTH(IMEM_DEPTH),
 		.ACTIVE_CONTEXTS(ACTIVE_CONTEXTS)
 	) u_compute_frontend (
-		.clk_i, .rst_ni, .program_reset_i, .clear_i(clear_fire_w),
+		.clk_i, .rst_ni, .program_reset_i, .clear_i(1'b0),
 		.load_valid_i(write_fire_w && (program_target_kind_i == PROGRAM_TARGET_MXM_COMPUTE)),
 		.load_ready_o(compute_load_ready), .load_address_i(program_address_i),
 		.load_data_i(program_data_i), .load_strb_i(program_strb_i), .load_last_i(program_last_i),

@@ -1,7 +1,7 @@
 module lpu_qctl_shared_pool #(
 	parameter integer POOL_DEPTH = 512,
 	// Current LPU32 CModel allocates QCTL partitions for 208 MEM Queues and three streams of four MXMs.
-	parameter integer QUEUE_COUNT = 220,
+	parameter integer QUEUE_COUNT = 228,
 	parameter integer QUEUE_ENTRY_LIMIT = 16,
 	parameter integer READ_LATENCY = 2,
 	parameter integer GENERATION_WIDTH = 64,

@@ -1,4 +1,4 @@
-module lpu_mxm_macro_decoder_core #(
+module lpu_mxm_legacy_macro_decoder_core #(
 	parameter integer QUEUE_KIND = 0,
 	parameter integer ACCUMULATOR_ROWS = 1024
 ) (

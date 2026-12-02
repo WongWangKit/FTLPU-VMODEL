@@ -34,7 +34,7 @@ module lpu_peer_subsystem #(
     input wire [1:0] endpoint_load_valid,
     input wire [1:0] endpoint_load_ready,
     input wire [7:0] endpoint_load_target_kind,
-    input wire [5:0] endpoint_load_control,
+    input wire [1:0] endpoint_load_control,
     input wire [15:0] endpoint_load_queue_id,
     input wire [255:0] endpoint_load_data,
     input wire [1:0] endpoint_load_last,
@@ -115,7 +115,7 @@ module lpu_peer_subsystem #(
         .clk_i,.rst_ni,.clear_i(program_reload_ack_o),.halt_i(cancel_transport || program_fault_o),
         .load_i(endpoint_load_valid[0] && endpoint_load_ready[0] &&
                 endpoint_load_target_kind[3:0]==lpu_program_load_pkg::PROGRAM_PEER_IMEM),
-        .control_i(endpoint_load_control[2:0]),.queue_i(endpoint_load_queue_id[7:0]),
+        .control_i(endpoint_load_control[0]),.queue_i(endpoint_load_queue_id[7:0]),
         .word_i(endpoint_load_data[95:0]),.last_i(endpoint_load_last[0]),
         .address_i(endpoint_load_imem_address[16:0]),.complete_i(program_load_complete_o),.start_i(program_start_ack_o),
         .rx_only_ready_o(ip_rx_only),.configured_o(ip_config),.busy_o(ip_busy),.fault_o(ip_fault),

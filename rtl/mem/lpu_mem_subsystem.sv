@@ -30,7 +30,7 @@ module lpu_mem_subsystem #(
 
 	input logic program_valid_i,
 	output logic program_ready_o,
-	input logic [2:0] program_control_i,
+	input logic program_control_i,
 	input logic [7:0] program_queue_id_i,
 	input logic [16:0] program_address_i,
 	input logic [127:0] program_data_i,
@@ -65,7 +65,6 @@ module lpu_mem_subsystem #(
 	localparam integer QUEUE_COUNT = lpu_pkg::MEM_BANKS_PER_HEMISPHERE;
 	localparam integer ACTIVE_BANKS = ACTIVE_COLUMNS * 2;
 
-	logic clear_fire_w;
 	logic write_fire_w;
 	logic prime_fire_w;
 	logic selected_load_ready_w;
@@ -87,14 +86,12 @@ module lpu_mem_subsystem #(
 	logic [QUEUE_COUNT*lpu_pkg::MEM_INSTRUCTION_WIDTH-1:0] execution_issue_instruction;
 	logic frontend_rst_ni;
 
-	assign clear_fire_w = program_valid_i && program_ready_o &&
-		((program_control_i == PROGRAM_LOAD_CLEAR) || (program_control_i == PROGRAM_LOAD_ABORT));
 	assign write_fire_w = program_valid_i && program_ready_o &&
 		(program_control_i == PROGRAM_LOAD_WRITE) && (program_strb_i == 4'b0111) &&
 		(program_address_i < IMEM_DEPTH);
 	assign prime_fire_w = program_valid_i && program_ready_o &&
 		(program_control_i == PROGRAM_LOAD_PRIME);
-	assign frontend_rst_ni = rst_ni && !program_reset_i && !clear_fire_w;
+	assign frontend_rst_ni = rst_ni && !program_reset_i;
 	assign frontends_ready_o = &frontend_ready;
 	assign frontends_idle_o = (&frontend_idle) && (&timed_queue_idle);
 	assign frontend_fault_o = (|frontend_fault) || (|timed_queue_fault) || (|mem_fault_o);
@@ -120,15 +117,12 @@ module lpu_mem_subsystem #(
 		case(program_control_i)
 			PROGRAM_LOAD_WRITE: program_ready_o = selected_load_ready_w;
 			PROGRAM_LOAD_PRIME: program_ready_o = selected_prime_ready_w;
-			PROGRAM_LOAD_CLEAR,
-			PROGRAM_LOAD_ABORT: program_ready_o = 1'b1;
 			default: program_ready_o = 1'b1;
 		endcase
 		program_error_o = program_valid_i && program_ready_o &&
 			((program_queue_id_i >= ACTIVE_BANKS) ||
 			 ((program_control_i == PROGRAM_LOAD_WRITE) &&
-			  ((program_strb_i != 4'b0111) || (program_address_i >= IMEM_DEPTH))) ||
-			 (program_control_i > PROGRAM_LOAD_ABORT));
+			  ((program_strb_i != 4'b0111) || (program_address_i >= IMEM_DEPTH))));
 	end
 
 	generate
@@ -148,7 +142,7 @@ module lpu_mem_subsystem #(
 				.IMEM_DEPTH(IMEM_DEPTH),
 				.ACTIVE_CONTEXTS(ACTIVE_CONTEXTS)
 			) u_frontend (
-				.clk_i, .rst_ni, .program_reset_i, .clear_i(clear_fire_w),
+				.clk_i, .rst_ni, .program_reset_i, .clear_i(1'b0),
 				.load_valid_i(write_fire_w && (program_queue_id_i == queue_gen)),
 				.load_ready_o(load_ready[queue_gen]), .load_address_i(program_address_i),
 				.load_data_i(program_data_i), .load_strb_i(program_strb_i),

@@ -27,7 +27,7 @@ module lpu_top #(
 	parameter bit ENABLE_SXM_VXM_EXECUTION = 1'b1,
 	parameter bit LEGACY_MXM = 1'b0,
 	parameter bit LEGACY_VECTOR_ARRAY = !PRODUCT_PROFILE, // legacy images only
-	parameter integer QCTL_QUEUE_COUNT = 220,
+	parameter integer QCTL_QUEUE_COUNT = 228,
 	parameter integer PROGRAM_COMMAND_ADDRESS_WIDTH = PROGRAM_COMMAND_DEPTH <= 1 ? 1 : $clog2(PROGRAM_COMMAND_DEPTH),
     parameter bit TRANSPORT_WAVE = 1'b0
 ) (
@@ -221,7 +221,7 @@ module lpu_top #(
 
 	logic [1:0] endpoint_load_valid;
 	logic [1:0] endpoint_load_ready;
-	logic [5:0] endpoint_load_control;
+	logic [1:0] endpoint_load_control;
 	logic [255:0] endpoint_load_data;
 	logic [7:0] endpoint_load_strb;
 	logic [7:0] endpoint_load_target_kind;

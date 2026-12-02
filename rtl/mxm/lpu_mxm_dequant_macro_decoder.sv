@@ -25,7 +25,7 @@ module lpu_mxm_dequant_macro_decoder (
 
 	assign context_instruction_o = core_instruction[15:0];
 
-	lpu_mxm_macro_decoder_core #(
+	lpu_mxm_legacy_macro_decoder_core #(
 		.QUEUE_KIND(2)
 	) u_core (
 		.clk_i,

@@ -1,6 +1,6 @@
 module lpu_qctl_fabric #(
 	parameter integer POOL_DEPTH = 512,
-	parameter integer QUEUE_COUNT = 220,
+	parameter integer QUEUE_COUNT = 228,
 	parameter integer QUEUE_ENTRY_LIMIT = 16,
 	parameter integer CACHE_DEPTH = 4,
 	parameter integer EVENT_TOKEN_DEPTH = 8,
