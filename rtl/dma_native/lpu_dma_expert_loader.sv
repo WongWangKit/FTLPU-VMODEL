@@ -45,6 +45,11 @@ module lpu_dma_expert_loader #(parameter F=52, V=32, ROWS=8192)(
  task automatic finish(input logic bad);
    begin state<=IDLE;done_o<=1;error_o<=bad;failed_partial_o<=bad && began;end
  endtask
+ // Clear invalidates the table directory; it has never erased the payload.
+ // Isolate its one write port from the asynchronous reset of the control FSM.
+ always_ff @(posedge clk_i)
+   if(rst_ni && config_ready_o && !clear_i && word_valid_i && used<4096)
+     tab[used[11:0]]<=word_i;
  always_ff @(posedge clk_i or negedge rst_ni)
  if(!rst_ni)begin state<=IDLE;used<=0;experts<=0;segments<=0;done_o<=0;error_o<=0;
    cache_valid<=0;failed_partial_o<=0;began<=0;killed<=0;end
@@ -52,7 +57,7 @@ module lpu_dma_expert_loader #(parameter F=52, V=32, ROWS=8192)(
    failed_partial_o<=0;
    if(done_ready_i)done_o<=0;
    if(config_ready_o && clear_i)begin used<=0;experts<=experts_i;segments<=segments_i;cache_valid<=0;end
-   else if(config_ready_o && word_valid_i && used<4096)begin tab[used[11:0]]<=word_i;used<=used+1'b1;end
+   else if(config_ready_o && word_valid_i && used<4096)used<=used+1'b1;
    for(int i=0;i<2;i++)if(!leased_i[i])cache_valid[i]<=0;
    if(cancel_i && busy_o && state!=WAITRES)finish(1);
    else case(state)

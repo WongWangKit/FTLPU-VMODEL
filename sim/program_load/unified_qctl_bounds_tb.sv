@@ -34,6 +34,17 @@ module unified_qctl_bounds_tb;
     part(32,0,1);if(!fault)$fatal(1,"admitted record 513");end
    $display("QCTL_BOUNDS case=%0d fault=%b code=%h",c,fault,code);
   end
-  $display("PASS QCTL old queue 219, zero extension, future/empty/inactive event, queue limit 16, directory limit 512");$finish;
+  // Last advertised record is late. Wait for the far endpoint to see its
+  // partition first, so the initial empty-system primed level cannot mask it.
+  reset_case();part(227,0,2);addr=0;lv=1;rec=qctl_pack_record(0,QCTL_OPCODE_WAIT_EVENT,11);
+  do @(posedge clk);while(!lr);@(negedge clk);lv=0;
+  wait(active[227]);cfg=0;
+  repeat(25)begin @(posedge clk);if(ready || fault || dut.done_o[227])$fatal(1,"incomplete region published");end
+  @(negedge clk);cfg=1;addr=1;lv=1;rec=qctl_pack_record(8,QCTL_OPCODE_WAIT_EVENT,11);
+  do @(posedge clk);while(!lr);@(negedge clk);lv=0;cfg=0;
+  wait(ready);mask='0;mask[227]=1;run=1;
+  repeat(2)begin wait(waits[227]);evt(7);wait(!waits[227]);end
+  wait(dut.done_o[227]);if(fault)$fatal(1,"late refill fault");
+  $display("PASS QCTL q219 legacy, mask/epoch/16/512 bounds, q227 withheld record blocks PRIME then both records retire");$finish;
  end
 endmodule
