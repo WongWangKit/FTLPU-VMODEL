@@ -216,7 +216,7 @@ module lpu_qctl_global_subsystem #(
     for(genvar q=0;q<QUEUE_COUNT;q++)begin:g_local
       logic [31:0] cycle_q;
       logic [$clog2(SYNC_TOKEN_DEPTH+1)-1:0] tokens;
-      wire arrive,release_token=arrive && tokens!=0;
+      wire arrive;wire release_token=arrive && tokens!=0;
       assign queue_cycle_o[q*32+:32]=cycle_q;
       assign sync_ready_o[q]=endpoint_configured_i[q] && !ep_fault[q] && ((tokens<SYNC_TOKEN_DEPTH)||release_token);
       wire receive=sync_valid_i[q] && sync_ready_o[q];

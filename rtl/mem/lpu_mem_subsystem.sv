@@ -72,9 +72,9 @@ module lpu_mem_subsystem #(
 	logic [QUEUE_COUNT-1:0] frontend_issue_valid;
 	logic [QUEUE_COUNT*lpu_pkg::MEM_INSTRUCTION_WIDTH-1:0] frontend_issue_instruction;
 	logic [QUEUE_COUNT*32-1:0] frontend_issue_cycle;
-	logic [QUEUE_COUNT-1:0] timed_queue_ready;
-	logic [QUEUE_COUNT-1:0] timed_queue_idle;
-	logic [QUEUE_COUNT-1:0] timed_queue_fault;
+	
+	
+	
 	logic [QUEUE_COUNT-1:0] execution_issue_valid;
 	logic [QUEUE_COUNT-1:0] execution_issue_ready;
 	logic [QUEUE_COUNT*lpu_pkg::MEM_INSTRUCTION_WIDTH-1:0] execution_issue_instruction;
@@ -82,16 +82,16 @@ module lpu_mem_subsystem #(
 
 	assign frontend_rst_ni = rst_ni && !program_reset_i;
 	assign frontends_ready_o = &frontend_ready;
-	assign frontends_idle_o = (&frontend_idle) && (&timed_queue_idle);
-	assign frontend_fault_o = (|frontend_fault) || (|timed_queue_fault) || (|mem_fault_o);
+	assign frontends_idle_o = (&frontend_idle);
+	assign frontend_fault_o = (|frontend_fault) || (|mem_fault_o);
 	assign frontend_fault_code_o = (|mem_fault_o) ? 6'd3 :
-		(((|frontend_fault) || (|timed_queue_fault)) ? 6'd2 : 6'd0);
+		(((|frontend_fault)) ? 6'd2 : 6'd0);
 	assign execution_issue_valid = local_issue_valid_o;
 	assign execution_issue_instruction = local_issue_instruction_o;
 
 		generate
 		for(genvar queue_gen = 0; queue_gen < ACTIVE_BANKS; queue_gen++)begin : gen_bank_frontend
-			logic [$clog2(FU_QUEUE_DEPTH+1)-1:0] timed_queue_level;
+			
 			localparam integer R=queue_gen/16;
             wire write_valid=bank_valid_i[queue_gen] && !bank_ctl_i[R];
             wire prime_valid=bank_valid_i[queue_gen] && bank_ctl_i[R];
@@ -113,42 +113,24 @@ module lpu_mem_subsystem #(
 			) u_frontend (
 				.clk_i, .rst_ni, .program_reset_i, .clear_i(1'b0),
 				.load_valid_i(write_valid),
-				.load_ready_o(load_ready[queue_gen]), .load_address_i(bank_addr_i[R*17+:17]),
+				.load_ready_o(load_ready[queue_gen]), .load_imem_address_i(bank_addr_i[R*17+:17]),
 				.load_data_i(bank_data_i[R*128+:128]), .load_strb_i(bank_strb_i[R*4+:4]),
 				.load_last_i(bank_last_i[R]),.physical_write_o(bank_write[queue_gen]),
 				.prime_valid_i(prime_valid),
 				.prime_ready_o(prime_ready[queue_gen]), .run_i(frontend_run),
 				.schedule_cycle_i(frontend_schedule_cycle),
-				.issue_valid_o(frontend_issue_valid[queue_gen]),
-				.issue_ready_i(timed_queue_ready[queue_gen]),
-				.issue_instruction_o(frontend_issue_instruction[
+				.mem_issue_valid_o(local_issue_valid_o[queue_gen]),
+				.mem_issue_ready_i(execution_issue_ready[queue_gen]),
+				.mem_issue_instruction_o(local_issue_instruction_o[
 					queue_gen*lpu_pkg::MEM_INSTRUCTION_WIDTH+:lpu_pkg::MEM_INSTRUCTION_WIDTH]),
-				.issue_cycle_o(frontend_issue_cycle[queue_gen*32+:32]),
+				.mem_issue_cycle_o(local_issue_cycle_o[queue_gen*32+:32]),
 				.configured_o(), .frontend_ready_o(frontend_ready[queue_gen]),
 				.frontend_idle_o(frontend_idle[queue_gen]),
 				.fault_o(frontend_fault[queue_gen]),
 				.fault_code_o(frontend_fault_code[queue_gen*6+:6])
 			);
 
-			// Timed Queue is the sequential ownership boundary between Macro
-			// scheduling and the selected MEM implementation.
-			lpu_mem_bank_queue #(.DEPTH(FU_QUEUE_DEPTH)) u_timed_queue (
-				.clk_i, .rst_ni(frontend_rst_ni), .run_i(frontend_run),
-				.schedule_cycle_i(frontend_schedule_cycle),
-				.enqueue_valid_i(frontend_issue_valid[queue_gen]),
-				.enqueue_ready_o(timed_queue_ready[queue_gen]),
-				.enqueue_instruction_i(frontend_issue_instruction[
-					queue_gen*lpu_pkg::MEM_INSTRUCTION_WIDTH+:lpu_pkg::MEM_INSTRUCTION_WIDTH]),
-				.enqueue_cycle_i(frontend_issue_cycle[queue_gen*32+:32]),
-				.issue_valid_o(local_issue_valid_o[queue_gen]),
-				.issue_ready_i(execution_issue_ready[queue_gen]),
-				.issue_instruction_o(local_issue_instruction_o[
-					queue_gen*lpu_pkg::MEM_INSTRUCTION_WIDTH+:lpu_pkg::MEM_INSTRUCTION_WIDTH]),
-				.issue_cycle_o(local_issue_cycle_o[queue_gen*32+:32]),
-				.level_o(timed_queue_level), .fault_o(timed_queue_fault[queue_gen])
-			);
-
-			assign timed_queue_idle[queue_gen] = timed_queue_level == '0;
+			// The main scheduler issues directly at the queue-local logical edge.
 		end
 		// Reduced physical profiles do not instantiate phantom instruction RAMs.
 		// Their global IDs remain reserved and Program Load rejects them above.
@@ -163,9 +145,9 @@ module lpu_mem_subsystem #(
 			assign frontend_issue_valid[q] = 1'b0;
 			assign frontend_issue_instruction[q*32+:32] = '0;
 			assign frontend_issue_cycle[q*32+:32] = '0;
-			assign timed_queue_ready[q] = 1'b1;
-			assign timed_queue_idle[q] = 1'b1;
-			assign timed_queue_fault[q] = 1'b0;
+
+
+
 			assign local_issue_valid_o[q] = 1'b0;
 			assign local_issue_instruction_o[q*32+:32] = '0;
 			assign local_issue_cycle_o[q*32+:32] = '0;

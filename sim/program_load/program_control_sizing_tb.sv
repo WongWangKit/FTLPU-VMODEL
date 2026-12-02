@@ -15,7 +15,7 @@ logic [7:0] req_id, rsp_id=0;
 logic ready, fault;
 logic [5:0] code;
 logic [1:0] load_valid, commit_ready;
-logic [5:0] load_ctl;
+logic [1:0] load_ctl;
 logic [255:0] load_data;
 logic [7:0] load_strb, load_target;
 logic [15:0] load_queue;
@@ -59,7 +59,7 @@ lpu_program_control_system #(.COMMAND_DEPTH(4),.DMA_RX_FIFO_DEPTH(80),
 integer mode=0, writes=0;
 always @(posedge clk) if (rst) begin
   if (load_valid!=0) begin
-    if (mode%2 || load_valid!=2'b01 || load_ctl[2:0]!=PROGRAM_LOAD_WRITE ||
+    if (mode%2 || load_valid!=2'b01 || load_ctl[0]!=PROGRAM_LOAD_WRITE ||
         load_addr[16:0]!=base || load_target[3:0]!=target || !load_last[0] ||
         load_queue[7:0]!=0 ||
         (target==PROGRAM_TARGET_MEM

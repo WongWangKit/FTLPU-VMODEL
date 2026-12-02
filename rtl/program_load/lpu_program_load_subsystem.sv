@@ -357,10 +357,16 @@ module lpu_program_load_subsystem #(
 		.fault_code_o(distributor_fault_code)
 	);
 
-	assign west_load_valid_o = distributor_west_valid &&
-		((distributor_west_control != PROGRAM_LOAD_WRITE) || west_commit_enqueue_ready);
+	// Never mix destinations in an untagged completion window. Each individual relay route is FIFO.
+    logic [11:0] west_owner;
+    wire [11:0] west_dst={distributor_west_target_kind,distributor_west_queue_id};
+    wire west_ordered=(west_commit_level==0) || (west_owner==west_dst);
+    always_ff @(posedge clk_i or negedge internal_rst_ni)if(!internal_rst_ni)west_owner<=0;
+      else if(west_bus_fire && west_load_control_o==PROGRAM_LOAD_WRITE)west_owner<=west_dst;
+    assign west_load_valid_o = distributor_west_valid &&
+		((distributor_west_control != PROGRAM_LOAD_WRITE) || (west_commit_enqueue_ready && west_ordered));
 	assign distributor_west_ready = west_load_ready_i &&
-		((distributor_west_control != PROGRAM_LOAD_WRITE) || west_commit_enqueue_ready);
+		((distributor_west_control != PROGRAM_LOAD_WRITE) || (west_commit_enqueue_ready && west_ordered));
 	assign west_load_control_o = distributor_west_control;
 	assign west_load_data_o = distributor_west_data;
 	assign west_load_strb_o = distributor_west_strb;
@@ -370,10 +376,16 @@ module lpu_program_load_subsystem #(
 	assign west_load_last_o = distributor_west_last;
 	assign west_bus_fire = west_load_valid_o && west_load_ready_i;
 
-	assign east_load_valid_o = distributor_east_valid &&
-		((distributor_east_control != PROGRAM_LOAD_WRITE) || east_commit_enqueue_ready);
+	// Never mix destinations in an untagged completion window. Each individual relay route is FIFO.
+    logic [11:0] east_owner;
+    wire [11:0] east_dst={distributor_east_target_kind,distributor_east_queue_id};
+    wire east_ordered=(east_commit_level==0) || (east_owner==east_dst);
+    always_ff @(posedge clk_i or negedge internal_rst_ni)if(!internal_rst_ni)east_owner<=0;
+      else if(east_bus_fire && east_load_control_o==PROGRAM_LOAD_WRITE)east_owner<=east_dst;
+    assign east_load_valid_o = distributor_east_valid &&
+		((distributor_east_control != PROGRAM_LOAD_WRITE) || (east_commit_enqueue_ready && east_ordered));
 	assign distributor_east_ready = east_load_ready_i &&
-		((distributor_east_control != PROGRAM_LOAD_WRITE) || east_commit_enqueue_ready);
+		((distributor_east_control != PROGRAM_LOAD_WRITE) || (east_commit_enqueue_ready && east_ordered));
 	assign east_load_control_o = distributor_east_control;
 	assign east_load_data_o = distributor_east_data;
 	assign east_load_strb_o = distributor_east_strb;

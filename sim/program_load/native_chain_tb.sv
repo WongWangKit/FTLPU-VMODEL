@@ -3,7 +3,7 @@ module native_chain_tb #(parameter integer PROBE_BYTES=32,parameter bit TAP_TEST
 import lpu_program_load_pkg::*;
 
 localparam PROGRAM_COMMAND_DEPTH=32, PROGRAM_COMMAND_ADDRESS_WIDTH=5, PROGRAM_DMA_DATA_WIDTH=8*PROBE_BYTES;
-localparam QCTL_QUEUE_COUNT=220;
+localparam QCTL_QUEUE_COUNT=228;
 
 logic clk_i;
 logic rst_ni;
@@ -99,7 +99,7 @@ lpu_top #(
 .T(PROBE_BYTES/8),.PRODUCT_PROFILE(PRODUCT_RUN),.ENABLE_QCTL(PRODUCT_RUN), .PROGRAM_COMMAND_DEPTH(32),
 .PROGRAM_MEM_IMEM_DEPTH(PROBE_PRODUCT_GEOMETRY?lpu_pkg::dma_mixed_mem_imem_depth(PROBE_BYTES):16),
 .PROGRAM_MXM_IMEM_DEPTH(PROBE_PRODUCT_GEOMETRY?lpu_pkg::dma_mixed_mxm_imem_depth(PROBE_BYTES):16),
-.MEM_DEPTH_ROWS(PROBE_PRODUCT_GEOMETRY?0:32), .ACTIVE_MEM_COLUMNS(PROBE_PRODUCT_GEOMETRY?52:(TAP_TEST?16:4)),
+.MEM_DEPTH_ROWS(PROBE_PRODUCT_GEOMETRY?0:32), .ACTIVE_MEM_COLUMNS(PROBE_PRODUCT_GEOMETRY?lpu_pkg::mem_slices_per_side_for_tiles(PROBE_BYTES/8):(TAP_TEST?16:4)),
 .ENABLE_SXM_VXM_EXECUTION(1'b1), .PROGRAM_ACTIVE_CONTEXTS(PRODUCT_RUN?4:2),
 .MXM_ACCUMULATOR_BLOCK_COUNT(PRODUCT_RUN?lpu_pkg::MXM_ACCUMULATOR_BLOCK_COUNT:1)
 ) dut (.dma_page_last_i(1'b0),.dma_page_event_tag_i('0),.dma_page_generation_i('0),.dma_page_mask_i('0),.dma_desc_valid_i(input_valid),.dma_desc_ready_o(input_ready),.dma_store_i(1'b0),.dma_hem_i(input_hem),
@@ -115,7 +115,10 @@ lpu_top #(
  .dma_bg_retire_i('0),.dma_bg_retire_slot_i('0),.dma_bg_retire_page_i('0),.dma_bg_retire_epoch_i('0),.dma_bg_retire_ready_o(),
  .dma_start_needs_page_i('0),.dma_start_slot_i('0),.dma_start_generation_i('0),.dma_start_page_i('0),.m_axi_awaddr_o(),.m_axi_awid_o(),.m_axi_awlen_o(),.m_axi_awsize_o(),.m_axi_awburst_o(),
  .m_axi_awvalid_o(),.m_axi_awready_i(1'b0),.m_axi_wvalid_o(),.m_axi_wready_i(1'b0),
- .m_axi_wlast_o(),.m_axi_wdata_o(),.m_axi_wstrb_o(),.m_axi_bid_i('0),.m_axi_bvalid_i(1'b0),.m_axi_bresp_i('0),.m_axi_bready_o(),.*);
+ .m_axi_wlast_o(),.m_axi_wdata_o(),.m_axi_wstrb_o(),.m_axi_bid_i('0),.m_axi_bvalid_i(1'b0),.m_axi_bresp_i('0),.m_axi_bready_o(),.peer_cmd_valid_i(1'b0),.peer_cmd_ready_o(),.peer_send_i(1'b0),.peer_hem_i(1'b0),.peer_result_ready_i(1'b0),
+ .peer_bank_i('0),.peer_row_i('0),.peer_lane_i('0),.peer_sr_i('0),.peer_busy_o(),.peer_result_o(),.peer_error_o(),.peer_result_lane_o(),.peer_result_sr_o(),
+ .peer_link_drained_i(1'b1),.peer_rx_valid_i(1'b0),.peer_tx_ready_i(1'b0),.peer_rx_data_i('0),.peer_rx_ready_o(),.peer_rx_credit_o(),.peer_tx_valid_o(),.peer_tx_data_o(),
+ .peer_program_retired_o(),.peer_program_lane_o(),.peer_program_sr_o(),.peer_program_rx_arm_i(1'b0),.peer_program_rx_armed_o(),.*);
 initial clk_i=0; always #5 clk_i=~clk_i;
 
 
@@ -322,7 +325,7 @@ mem_west_edge_data_i='0;
    wait(file_ar>0 && program_ready_o);
    if(image_word==12 && image_mode==0 && image_q==0)begin
      for(int i=0;i<image_bytes/12;i++)for(int b=0;b<12;b++)
-       if(dut.u_fu_subsystems.g_raw[0].g_active.u_queue.u_imem.u_storage.memory_q[i][8*b+:8] !==
+       if(dut.u_fu_subsystems.gen_vxm_execution.u_vxm_subsystem.gen_queue[0].u_frontend.u_imem.u_storage.memory_q[i][8*b+:8] !==
           external_ddr[(12*i+b)/32][8*((12*i+b)%32)+:8])$fatal(1,"raw iMEM mismatch word=%0d byte=%0d",i,b);
      $display("PASS raw AXI to local VXM iMEM: %0d words, %0d bytes checked, AR=%0d START=0",image_bytes/12,image_bytes,file_ar);
    end
@@ -602,8 +605,8 @@ always @(posedge clk_i) if(file_probe && rst_ni)begin
  end
  if(program_command_write_ready_o && program_command_write_valid_i && program_command_write_opcode_i==PROGRAM_LOADER_LOAD_IMEM)
    $display("REMOTE_DESCRIPTOR bytes=%0d word=%0d mode=%0d AR=%0d",image_bytes,image_word,program_command_write_encoding_mode_i,file_ar);
- if(PRODUCT_RUN && dut.u_fu_subsystems.raw_issue!=0)
-   $display("PRODUCT raw issue C%0d mask=%h q0=%h",program_schedule_cycle_o,dut.u_fu_subsystems.raw_issue,dut.u_fu_subsystems.raw_word[0]);
+ if(PRODUCT_RUN && dut.u_fu_subsystems.gen_vxm_execution.u_vxm_subsystem.dispatch_valid!=0)
+   $display("PRODUCT raw issue C%0d mask=%h q0=%h",program_schedule_cycle_o,dut.u_fu_subsystems.gen_vxm_execution.u_vxm_subsystem.dispatch_valid,dut.u_fu_subsystems.gen_vxm_execution.u_vxm_subsystem.dispatch_word[0]);
  if(PRODUCT_RUN && program_running_o && (|dut.local_mem_issue_valid) && program_schedule_cycle_o<103)
    $display("PRODUCT MEM issue C%0d mask=%h",program_schedule_cycle_o,dut.local_mem_issue_valid);
  if(program_fault_o)

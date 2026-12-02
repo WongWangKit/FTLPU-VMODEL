@@ -1,5 +1,6 @@
 module lpu_mem_local_imem_frontend #(
-	parameter integer IMEM_DEPTH = 131072,
+	parameter integer PACKED_MEM_ROW_BITS=13,
+    parameter integer IMEM_DEPTH = 131072,
 	parameter integer ADDRESS_WIDTH = IMEM_DEPTH <= 1 ? 1 : $clog2(IMEM_DEPTH),
 	parameter integer ACTIVE_CONTEXTS = 4,
 	parameter integer WORD_FIFO_DEPTH = 4,
@@ -26,7 +27,8 @@ module lpu_mem_local_imem_frontend #(
 	output logic [lpu_pkg::MEM_INSTRUCTION_WIDTH-1:0] mem_issue_instruction_o,
 	output logic [31:0] mem_issue_cycle_o,
 
-	output logic configured_o,
+	output wire physical_write_o,
+    output logic configured_o,
 	output logic frontend_ready_o,
 	output logic frontend_idle_o,
 	output logic fault_o,
@@ -92,7 +94,8 @@ module lpu_mem_local_imem_frontend #(
 
 	assign frontend_rst_ni = rst_ni && !program_reset_i && !clear_i;
 	assign configured_o = configured_q;
-	assign load_ready_o = !prime_started_q && imem_load_ready && !fault_q;
+	assign physical_write_o=load_fire && !load_record_illegal_w;
+    assign load_ready_o = !prime_started_q && imem_load_ready && !fault_q;
 	assign load_fire = load_valid_i && load_ready_o;
 	assign load_record_illegal_w = load_fire && ((load_strb_i != 4'b0111) ||
 		(load_imem_address_i >= IMEM_DEPTH) || load_last_seen_q ||
@@ -103,9 +106,8 @@ module lpu_mem_local_imem_frontend #(
 	assign prime_request_illegal_w = prime_fire && (!configured_q || !load_last_seen_q ||
 		(load_word_count_q == '0));
 	assign frontend_pipeline_fault = fault_q || imem_fault || fetch_fault || macro_frontend_fault;
-	assign frontend_ready_o = !configured_q || (prime_started_q && fetch_complete_q &&
-		decoder_done && scheduler_prime_ready && !frontend_pipeline_fault);
-	assign frontend_idle_o = !configured_q || macro_frontend_idle;
+	assign frontend_ready_o = !configured_q || (prime_started_q && scheduler_prime_ready && !frontend_pipeline_fault);
+	assign frontend_idle_o = !configured_q || (fetch_complete_q && decoder_done && imem_idle && macro_frontend_idle);
 
 	assign fault_o = frontend_pipeline_fault;
 	assign fault_code_o = fault_q ? fault_code_q :
@@ -167,7 +169,7 @@ module lpu_mem_local_imem_frontend #(
 		.fault_code_o(fetch_fault_code)
 	);
 
-	lpu_mem_macro_frontend #(
+	lpu_mem_macro_frontend #(.PACKED_MEM_ROW_BITS(PACKED_MEM_ROW_BITS),
 		.ACTIVE_CONTEXTS(ACTIVE_CONTEXTS),
 		.WORD_FIFO_DEPTH(WORD_FIFO_DEPTH),
 		.CONTEXT_FIFO_DEPTH(CONTEXT_FIFO_DEPTH)
