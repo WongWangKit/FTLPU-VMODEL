@@ -24,6 +24,8 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
  bit hold_bid1=0;
  bit p0_end_only=0;
  bit bg=0,slot=0,first_seg=0,window_open=1,page_cancel=0,retire=0,rslot=0,publish=1;
+ wire [219:0] legacy_page_mask=publish?(FORMAL_PROJECTION?220'd16:(mode==17?220'd2:220'd1)):220'd0;
+ wire [227:0] hardware_page_mask={8'b0,legacy_page_mask};
  logic [63:0] page_no,rpage;
  logic [(PRODUCT_ROWS?4*PRODUCT_COLUMNS:(FORMAL_PROJECTION?208:32))-1:0] bank_set;
  logic [63:0] first_edge=0,limit_edge='1;
@@ -85,7 +87,7 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
     .expert_count_i(11'd2),.expert_segment_count_i(mode==38?9'd32:9'd3),.expert_config_ready_o(ecfg),
     .expert_valid_i(ereq),.expert_ready_o(erdy),.expert_id_i(eid),.expert_bank_xor_i(eswap),
     .expert_stream_mask_i(mode==38?file_streams:32'h01000000),.expert_done_o(edone),.expert_error_o(efail),.expert_done_ready_i(edack),
-    .dma_page_event_tag_i(event_tag),.dma_page_mask_i(publish?(FORMAL_PROJECTION?220'd16:(mode==17?220'd2:220'd1)):220'd0),.dma_desc_valid_i(dv),.dma_desc_ready_o(dr),.dma_store_i(store),.dma_hem_i(hem),
+    .dma_page_event_tag_i(event_tag),.dma_page_mask_i(hardware_page_mask),.dma_desc_valid_i(dv),.dma_desc_ready_o(dr),.dma_store_i(store),.dma_hem_i(hem),
     .dma_bg_load_i(bg),.dma_bg_command_i((FORMAL_PROJECTION || mode==31)?form_word:scheduled_word),.dma_bg_epoch_i(current_gen),
     .dma_bg_cycle_o(now_edge),.dma_bg_image_o(image_id),.dma_bg_reject_o(rejected),
     .dma_bg_cancel_i(page_cancel),.dma_bg_bank_mask_i(bank_set),
@@ -118,7 +120,7 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
     .qctl_load_valid_i(load_rec),.qctl_load_ready_o(rec_ready),.qctl_load_address_i(0),
     .qctl_load_data_i(lpu_qctl_pkg::qctl_pack_record(0,lpu_qctl_pkg::QCTL_OPCODE_WAIT_EVENT,event_tag)),
     .qctl_receipt_valid_o(receipt),.qctl_receipt_tag_o(receipt_tag),.qctl_receipt_generation_o(receipt_gen),
-    .qctl_event_valid_i(external_release),.qctl_event_ready_o(external_ready),.qctl_event_mask_i(220'd1),
+    .qctl_event_valid_i(external_release),.qctl_event_ready_o(external_ready),.qctl_event_mask_i({8'b0,220'd1}),
     .qctl_event_tag_i(32'd63),.qctl_event_generation_i(64'd11),.qctl_event_phase_i(1'b1),
     .qctl_receipt_ready_i(1'b1),.qctl_sync_valid_i('0),
     .qctl_notify_ready_i('0),.qctl_mem_packet_retired_i('0),.mem_east_edge_valid_i('0),.mem_east_edge_data_i('0),
@@ -888,6 +890,10 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
    $display("EXDBG t=%0d id=%0d req=%b/%b done=%b/%b slot=%d resident=%b state=%d cfg=%b p=%b/%b r=%b/%b epoch=%b ip=%b page=%b/%b ex_valid=%b desc=%b/%b qactive=%b",
     t,eid,ereq,erdy,edone,edack,slot,resident,dut.u_expert.state,cfg,part,part_ready,load_rec,rec_ready,dut.admit_epoch,dut.ip_config,dut.page_armed,dut.page_pending,dut.ex_valid,dv,dr,dut.u_fu_subsystems.qctl_queue_active_o[0]);
    if(t==2000 && resident==1 && !dut.u_expert.busy_o && !edone && !dv)$fatal(1,"expert control has made no promised progress under always-served DDR");
+ end
+ always @(posedge clk_i) if(mode==36 && rst_ni && dut.desc_fire)begin
+    $display("EXDBG issue t=%0d last=%b bg=%b hostmask=%h sampled=%h notify=%h",t,dut.last_in,dut.bg,dut.dma_page_mask_i,dut.ex_notify_mask,dut.notify_mask);
+    if($isunknown({dut.last_in,dut.notify_mask}))$fatal(1,"unknown expert page publication at descriptor admission");
  end
  task automatic p0_expert;
    int old_ar;
