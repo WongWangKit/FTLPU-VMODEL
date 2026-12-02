@@ -137,6 +137,7 @@ logic [255:0] external_ddr[0:65535];
 task automatic event_at(input int k,cy,input logic [127:0] payload,input logic [31:0] aux=0);
  ddr[k*64+n[k]]={64'b0,aux,32'(cy),payload};n[k]++;
 endtask
+integer nrel=0,nparam=0,nback=0;
 bit macro_test;bit tap_fp32,tap_drop;
 function automatic [31:0] test_value(input int row,col);
  return 32'h56781200+32'(row*32+col)*259;
@@ -431,7 +432,7 @@ end
 `define H dut.u_fu_subsystems.gen_hemisphere[0]
 `define V dut.u_fu_subsystems.gen_vxm_execution.u_vxm_subsystem.u_execution
 `define M `H.gen_mxm[0].g_native.u_execution.u_core
-integer nrel=0,nparam=0,nback=0;
+
  always @(posedge clk_i)if(rst_ni && $test$plusargs("PHASE_NATIVE"))begin
    if(qctl_receipt_valid_o)begin nrel++;if(qctl_receipt_generation_o!=1 || qctl_receipt_tag_o!=9)$fatal(1,"bad receipt");
      $display("QCTL_NATIVE receipt=%0d logical=%0d",qctl_receipt_cycle_o,program_schedule_cycle_o);end
