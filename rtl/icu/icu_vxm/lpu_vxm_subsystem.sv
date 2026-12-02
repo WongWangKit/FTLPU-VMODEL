@@ -36,7 +36,7 @@ module lpu_vxm_subsystem #(
 	logic [7:0] configured, queue_ready, queue_idle, queue_fault;
 	logic [7:0] load_ready, prime_ready, dispatch_valid, dispatch_ready;
 	logic [7:0] config_valid, config_pop;
-	logic [95:0] dispatch_word[8], config_word[8];
+	logic [95:0] dispatch_word[8];
 	logic [31:0] dispatch_cycle[8];
 	// Packed decoder output buses: every stage is a distinct, visible input to
 	// the shared command mux. Inactive/empty FIFO heads do not contribute phase.
@@ -111,35 +111,38 @@ module lpu_vxm_subsystem #(
 
 		// FU configuration buffering precedes execution, with no post-Scheduler
 		// Timed Queue and no combinational issue bypass.
+		wire [6:0] dlocal;wire [14:0] dglobal;wire [31:0] dcount,dimm;wire [3:0] dphase;wire divalid;
+		// Capture the decoded record at the scheduler handshake. The next raw
+		// head may change as soon as dispatch is accepted.
 		lpu_fifo #(
-			.DATA_WIDTH(96),
+			.DATA_WIDTH(91),
 			.DEPTH(CONFIG_FIFO_DEPTH)
 		) u_config_fifo (
 			.clk_i,
 			.rst_ni(local_rst_n),
 			.enqueue_valid_i(dispatch_valid[queue]),
 			.enqueue_ready_o(dispatch_ready[queue]),
-			.enqueue_data_i(dispatch_word[queue]),
+			.enqueue_data_i({dlocal,dglobal,dcount,dphase,divalid,dimm}),
 			.dequeue_valid_o(config_valid[queue]),
 			.dequeue_ready_i(config_pop[queue]),
-			.dequeue_data_o(config_word[queue]),
+			.dequeue_data_o({native_local[queue],native_global[queue],native_count[queue],native_phase[queue],native_immediate_valid[queue],native_immediate[queue]}),
 			.level_o()
 		);
 
 		lpu_vxm_sequential_decoder #(
 			.QUEUE_ID(queue)
 		) u_adapter (
-			.word_i(config_word[queue]),
+			.word_i(dispatch_word[queue]),
 			.legal_o(),
 			.supported_o(),
 			.nop_o(),
 			.nop_cycles_o(),
-			.local_o(native_local[queue]),
-			.global_o(native_global[queue]),
-			.repeat_count_o(native_count[queue]),
-			.repeat_phase_o(native_phase[queue]),
-			.immediate_valid_o(native_immediate_valid[queue]),
-			.immediate_o(native_immediate[queue])
+			.local_o(dlocal),
+			.global_o(dglobal),
+			.repeat_count_o(dcount),
+			.repeat_phase_o(dphase),
+			.immediate_valid_o(divalid),
+			.immediate_o(dimm)
 		);
 	end
 
