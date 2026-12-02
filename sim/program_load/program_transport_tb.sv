@@ -41,7 +41,7 @@ logic [7:0] dma_rsp_id_i;
 logic dma_rsp_error_i;
 logic west_load_valid_o;
 logic west_load_ready_i;
-logic [2:0] west_load_control_o;
+logic west_load_control_o;
 logic [127:0] west_load_data_o;
 logic [3:0] west_load_strb_o;
 logic [3:0] west_load_target_kind_o;
@@ -50,7 +50,7 @@ logic [16:0] west_load_imem_address_o;
 logic west_load_last_o;
 logic east_load_valid_o;
 logic east_load_ready_i;
-logic [2:0] east_load_control_o;
+logic east_load_control_o;
 logic [127:0] east_load_data_o;
 logic [3:0] east_load_strb_o;
 logic [3:0] east_load_target_kind_o;
@@ -101,6 +101,7 @@ always @(posedge clk_i) if(rst_ni) begin
  took_ec=east_commit_valid_i&&east_commit_ready_o;if(took_ec)ec_r++;
  took_wc=west_commit_valid_i&&west_commit_ready_o;if(took_wc)wc_r++;
  if(east_load_valid_o&&east_load_ready_i)begin
+  $display("EAST edge=%0d control=%b address=%0d words=%0d ack=%0d",cyc,east_load_control_o,east_load_imem_address_o,east_words,ec_r);
   if(east_load_control_o==PROGRAM_LOAD_WRITE)begin
    ck(east_load_strb_o==7 && east_load_queue_id_o==3 && east_load_target_kind_o==PROGRAM_TARGET_MEM,"east metadata");
    ck(east_load_imem_address_o==5+east_words,"east address");

@@ -1,5 +1,6 @@
 `timescale 1ns/1ps
 module program_epoch_tb;
+  logic drained_bg_abort_i=0;
   logic clk_i=0,rst_ni=0;
   always #5 clk_i=~clk_i;
   logic reload_valid_i=0,reload_ready_o,reload_ack_o,load_fire_i=0,start_fire_i=0;
