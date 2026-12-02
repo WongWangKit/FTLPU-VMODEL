@@ -160,7 +160,7 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
    if((FORMAL_PROJECTION || mode>=30)?(t>90000):((mode==13 || mode==16) ? (t>12000+48*3*(V/8)*V || t-last_progress>1200) : t>12000))$fatal(1,"timeout busy=%b wait=%b memrow=%0d memret=%b ar=%d b=%d",
          busy,dut.u_data.waiting,dut.mem_row,dut.mem_ret,nr,nb);
    if(FORMAL_PROJECTION && |dut.local_mem_issue_valid)iss++;
-   if(!FORMAL_PROJECTION && dut.local_mem_issue_valid[0])begin iss++;if(dut.local_mem_issue_instruction[31:0]!=32'h00018000)$fatal(1,"program word");end
+   if(!FORMAL_PROJECTION && dut.local_mem_issue_valid[0])begin iss++;if(dut.local_mem_issue_instruction[31:0]!==(mode==60?32'h00018100:32'h00018000))$fatal(1,"program word");end
    if(mode==17 && read_b_image && dut.local_mem_issue_valid[1])begin
      iss++;if(dut.local_mem_issue_instruction[32+:32]!=32'h00018000)$fatal(1,"successor MEM instruction");
    end
@@ -428,6 +428,13 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
    $display("PASS product DDR FP16 NEG: 64 golden results, 8 input LOADs, 4 output STOREs, programAR=%0d dataAR=%0d AW=%0d B=%0d",np,nr,nw,nb);$finish;
  endtask
  always @(posedge clk_i)if(mode==60 && rst_ni)begin
+   if(dut.program_running_o)for(int q=0;q<208;q++)if(dut.local_mem_issue_valid[q])begin
+     int stream_id,expected_word;
+     if(q<8)begin stream_id=(q/4)*16+q%4;expected_word=(3<<15)|(stream_id<<3)|'h100;end
+     else if(q>=104 && q<108)begin stream_id=((q-104)/2)*8+q%2;expected_word=(6<<15)|(stream_id<<3)|1;end
+     else $fatal(1,"unexpected G5 MEM queue %0d",q);
+     if(dut.local_mem_issue_instruction[q*32+:32]!==32'(expected_word))$fatal(1,"G5 MEM opcode queue=%0d",q);
+   end
    if(dut.program_running_o)$display("G5 edge=%0d cycle=%0d memissue=%h in=%h out=%h westIn=%h writeFault=%h",t,dut.program_schedule_cycle_o,dut.local_mem_issue_valid,dut.u_fu_subsystems.mem_to_vxm_west_valid,dut.u_fu_subsystems.vxm_to_mem_east_valid,dut.u_fu_subsystems.gen_hemisphere[1].u_mem_subsystem.u_native_mem.state_valid_o[127:0],dut.mem_fault_o);
    if(fault || t>4000)$fatal(1,"G5 fault/stall edge=%0d code=%d ready=%b nload=%0d",t,dut.program_fault_code_o,progready,np);
  end
