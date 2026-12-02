@@ -14,10 +14,10 @@ module unified_mem_prefix_tb;
    .physical_write_o(pw),.configured_o(),.frontend_ready_o(ready),.frontend_idle_o(idle),.fault_o(fault),.fault_code_o(code));
   always @(posedge clk)if(rst)begin
     edges++;if(edges>(compiled_image?24200:3000) || fault)$fatal(1,"prefix edge=%d cycle=%d issued=%d fault=%d",edges,cy,seen,code);
-    if(dut.imem_request_valid && dut.imem_request_ready)begin
-      if(compiled_image && dut.imem_request_address!=37+reqs)$fatal(1,"fetch address %0d expected %0d",dut.imem_request_address,37+reqs);reqs++;
+    if(dut.imem_read_req_valid && dut.imem_read_req_ready)begin
+      if(compiled_image && dut.imem_read_req_address!=37+reqs)$fatal(1,"fetch address %0d expected %0d",dut.imem_read_req_address,37+reqs);reqs++;
     end
-    if(dut.imem_response_valid && dut.imem_response_ready)rsps++;
+    if(dut.imem_read_rsp_valid && dut.imem_read_rsp_ready)rsps++;
     if(pw)writes++;
     if(iv)begin
       if(!run || due!==cy || (compiled_image?(disabled_image || cy!=64*(seen/2)+seen%2 || ins[27:15]!==13'(100+seen/2+seen%2)):(cy!=1+12*seen || ins!==32'h18000)))$fatal(1,"issue %d due=%d actual=%d ins=%h",seen,due,cy,ins);
