@@ -172,7 +172,10 @@ module lpu_program_load_reassembler #(
 		end
 	end
 
-	assign config_start_w = config_fifo_dequeue_valid_i && !config_seen_q && !fault_q;
+	// A new descriptor may already be queued while completed bytes of the previous
+	// image are waiting for the local Word FIFO. Retire its final word first.
+	assign config_start_w = config_fifo_dequeue_valid_i && !config_seen_q && !fault_q &&
+		!(image_active_q && image_last_seen_q);
 	assign config_descriptor_illegal_w = config_start_w && (
 		(config_fifo_dequeue_byte_count_i == '0) ||
 		((config_fifo_dequeue_format_i != PROGRAM_FORMAT_96) && (config_fifo_dequeue_format_i != PROGRAM_FORMAT_128)) ||
