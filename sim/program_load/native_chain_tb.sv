@@ -590,6 +590,12 @@ always @(posedge clk_i)if(!TAP_TEST && !file_probe && program_running_o)begin
   end
  end
 end
+for(genvar qi=0;qi<8;qi++)begin:g_raw_diag
+  `define RQ dut.u_fu_subsystems.gen_vxm_execution.u_vxm_subsystem.gen_queue[qi].u_frontend
+  always @(posedge clk_i)if($test$plusargs("PRODUCT_IMAGE") && rst_ni && `RQ.word_valid && `RQ.word_ready && (!`RQ.legal || !`RQ.supported))
+    $display("PRODUCT raw reject queue=%0d logical=%0d word=%024h opcode=%0d legal=%b supported=%b",qi,program_schedule_cycle_o,`RQ.word_data,`RQ.word_data[5:2],`RQ.legal,`RQ.supported);
+  `undef RQ
+end
 always @(posedge clk_i)if(rst_ni && (program_fault_o || dut.data_fault))begin
  if(bad_vector && vxm_fault_o && program_fault_o && program_fault_code_o==20 && !raw_issues && !raw_outputs && !program_done_o)begin
    $display("PASS unsupported raw VXM operand rejected before ALU issue/output");$finish;
