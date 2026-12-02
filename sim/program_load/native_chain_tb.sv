@@ -404,7 +404,7 @@ endfunction
 always @(negedge clk_i)begin
  mem_east_edge_valid_i=0;mem_west_edge_valid_i=0;
  if(vector_probe && program_running_o)begin
-   for(int t=0;t<4;t++)if(program_schedule_cycle_o==t)for(int h=0;h<2;h++)for(int j=0;j<4;j++)begin
+   for(int t=0;t<4;t++)if(program_schedule_cycle_o==2+t)for(int h=0;h<2;h++)for(int j=0;j<4;j++)begin
      mem_west_edge_valid_i[t*32+h*16+j]=1;
      for(int l=0;l<8;l++)mem_west_edge_data_i[(t*32+h*16+j)*64+8*l+:8]=vector_in[16*t+8*h+l][8*(j%2)+:8];
    end
@@ -606,22 +606,23 @@ always @(posedge clk_i)if(rst_ni && (program_fault_o || dut.data_fault))begin
 end
 always @(posedge clk_i) if(file_probe && rst_ni)begin
  if(vector_probe && `V.global_issue_valid_i)begin
-   if(`V.global_issue_instruction_i!==0 || !program_start_ack_o)$fatal(1,"unexpected raw global configuration");
-   $display("VECTOR global at START: depth=2 FP16 streams, east input / west output");
+   if(`V.global_issue_instruction_i!==0 || !program_running_o || program_schedule_cycle_o!=RAW_ISSUE_CYCLE+2)$fatal(1,"unexpected raw global configuration");
+   $display("VECTOR retained global config at dispatch+2: depth=2 FP16 streams, east input / west output");
  end
  if(bad_vector && (|`V.local_issue_valid_i || |`V.produced_valid))$fatal(1,"partial issue for unsupported operand");
  if(vector_probe && !bad_vector && program_running_o)begin
    int c; c=program_schedule_cycle_o;
-   if(`V.local_issue_valid_i !== ((c==RAW_ISSUE_CYCLE)?8'h03:8'h00))$fatal(1,"VXM issue at %0d = %h",c,`V.local_issue_valid_i);
-   if(c==RAW_ISSUE_CYCLE)begin
+   if(dut.u_fu_subsystems.gen_vxm_execution.u_vxm_subsystem.dispatch_valid!==((c==RAW_ISSUE_CYCLE)?8'h03:8'h00))$fatal(1,"raw dispatch C%0d",c);
+   if(`V.local_issue_valid_i !== ((c==RAW_ISSUE_CYCLE+2)?8'h03:8'h00))$fatal(1,"VXM issue at %0d = %h",c,`V.local_issue_valid_i);
+   if(c==RAW_ISSUE_CYCLE+2)begin
      if(`V.local_issue_instruction_i!==56'h4)$fatal(1,"decoded VXM ops");
      raw_issues++;$display("VECTOR issue cycle=%0d mask=03 head=NEG tail=BYPASS",c);
    end
    for(int t=0;t<4;t++)begin
      logic [31:0] sr,vo,edge_mask;
      sr=`H.mem_west_valid[t*32+:32];vo=`V.produced_valid[(4+t)*32+:32];edge_mask=mem_east_edge_valid_o[(4+t)*32+:32];
-     if(sr!==((c==RAW_ISSUE_CYCLE+3+t)?32'hf000f:0) || vo!==((c==RAW_ISSUE_CYCLE+8+t)?32'h303:0) ||
-        edge_mask!==((c==RAW_ISSUE_CYCLE+25+t)?32'h303:0) || `V.tile_stream_consumed[t*32+:32]!==sr)
+     if(sr!==((c==RAW_ISSUE_CYCLE+5+t)?32'hf000f:0) || vo!==((c==RAW_ISSUE_CYCLE+10+t)?32'h303:0) ||
+        edge_mask!==((c==RAW_ISSUE_CYCLE+27+t)?32'h303:0) || `V.tile_stream_consumed[t*32+:32]!==sr)
        $fatal(1,"VXM timing C%0d tile%0d SRF=%h out=%h edge=%h",c,t,sr,vo,edge_mask);
      if(sr!=0)begin raw_inputs++;$display("VECTOR input cycle=%0d tile=%0d mask=%h",c,t,sr);end
      if(vo!=0)raw_outputs++;
