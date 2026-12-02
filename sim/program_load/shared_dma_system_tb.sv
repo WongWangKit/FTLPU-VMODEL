@@ -19,6 +19,7 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
  bit page_last=0,part=0,load_rec=0,cfg=0;
  integer mode=0;
  wire t4_mode=PEER_TEST && (mode>=42 && mode<=49);
+ bit g5_compat;
  wire native_files=t4_mode || PAIR_NODE || mode==60;
  integer p0_read_src=0;
  bit hold_bid1=0;
@@ -111,8 +112,8 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
     .program_dependencies_ready_i(1'b1),.program_command_write_valid_i(cmdv),.program_command_write_ready_o(cmdr),
     .program_command_write_address_i(idx),.program_command_write_opcode_i(op),.program_command_write_source_address_i((FORMAL_PROJECTION || native_files)?form_src:64'h8005),
     .program_command_write_byte_count_i((FORMAL_PROJECTION || native_files)?form_size:48),.program_command_write_target_kind_i((FORMAL_PROJECTION || native_files)?form_kind:PROGRAM_TARGET_MEM),
-    .program_command_write_global_queue_id_i((FORMAL_PROJECTION || native_files)?form_q:8'(read_b_image)),.program_command_write_format_i(FORMAL_PROJECTION && form_kind!=0?PROGRAM_FORMAT_128:PROGRAM_FORMAT_96),
-    .program_command_write_encoding_mode_i((t4_mode || PAIR_NODE)?PROGRAM_ENCODING_NATIVE:0),.program_command_write_imem_base_address_i(0),
+    .program_command_write_global_queue_id_i((FORMAL_PROJECTION || native_files)?form_q:8'(read_b_image)),.program_command_write_format_i((FORMAL_PROJECTION && form_kind!=0 || mode==60 && g5_compat && form_kind==4)?PROGRAM_FORMAT_128:PROGRAM_FORMAT_96),
+    .program_command_write_encoding_mode_i((t4_mode || PAIR_NODE || mode==60 && g5_compat && form_kind==4)?PROGRAM_ENCODING_NATIVE:2'd0),.program_command_write_imem_base_address_i(0),
     .program_command_write_image_first_i(1'b1),.program_command_write_image_last_i(1'b1),
     .program_command_write_expected_word_count_i((FORMAL_PROJECTION || native_files)?form_words:4),.program_command_write_jump_address_i(0),
     .program_load_start_valid_i(ldv),.program_load_start_ready_o(ldr),.program_load_start_command_count_i((FORMAL_PROJECTION || native_files)?form_ncmd:(p0_end_only?1:4)),
@@ -397,19 +398,23 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
    logic [287:0] bufbits;logic [383:0] macro_img;logic [31:0] inst;
    int pc,strm,due,rr_cycle,wr_cycle;
    if(V!=32 || !PEER_FULL || PRODUCT_ROWS!=8192)$fatal(1,"requires mixed32 product");
-   rr_cycle=13;wr_cycle=21;
+   g5_compat=$test$plusargs("NATIVE_VECTOR");rr_cycle=g5_compat?13:15;wr_cycle=g5_compat?21:23;
    void'($value$plusargs("RD_C=%d",rr_cycle));void'($value$plusargs("WR_C=%d",wr_cycle));
    $readmemh("queues.hex",qimage);$readmemh("input.hex",src_fp);$readmemh("fp_golden.hex",expected_fp);
    pc=0; publish=0;
-   for(int k=0;k<14;k++)begin
+   for(int k=0;k<(g5_compat?13:14);k++)begin
      form_kind=k>=12?4:0;form_q=k<8?k:k<12?104+(k-8):k-12;
-     form_src=32768+64*k;form_size=k<12?48:24;form_words=form_size/12;
+     form_src=32768+64*k;form_size=k<12?48:g5_compat?64:24;form_words=form_size/((g5_compat && k==12)?16:12);
      if(k<12)begin
        strm=k<8?((k/4)*16+k%4):(((k-8)/2)*8+k%2);
        due=k<8?rr_cycle:wr_cycle;inst=((k<8?3:6)<<15)|(strm<<3)|(k<8?32'h100:1);
        bufbits=0;bufbits[3+:32]=due;bufbits[35+:13]=inst[27:15];bufbits[49]=1;bufbits[50+:32]=inst;
        bufbits[82+:32]=1;bufbits[114+:32]=1;bufbits[178+:32]=1;bufbits[210+:32]=1;bufbits[274+:2]=1;
        macro_img={bufbits,96'h17};for(int b=0;b<48;b++)mem[form_src+b]=macro_img[8*b+:8];
+     end else if(g5_compat)begin
+       logic [255:0] cfg_event,issue_event;cfg_event={64'd0,32'd0,32'd2,128'h10000000000000000};
+       issue_event={64'd0,32'd0,32'd12,128'h403};
+       for(int b=0;b<32;b++)begin mem[form_src+b]=cfg_event[8*b+:8];mem[form_src+32+b]=issue_event[8*b+:8];end
      end else for(int b=0;b<24;b++)mem[form_src+b]=qimage[k-12][8*b+:8];
      command(pc++,PROGRAM_LOADER_LOAD_IMEM);command(pc++,PROGRAM_LOADER_COMMIT_QUEUE);
    end
@@ -428,7 +433,7 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
      for(int b=0;b<V;b++)if(mem[addr+b]!==8'(expected_fp[(b/8)*16+(k/2)*8+b%8]>>(8*(k%2))))
        $fatal(1,"DDR FP16 mismatch plane=%0d byte=%0d actual=%h expected=%h",k,b,mem[addr+b],expected_fp[(b/8)*16+(k/2)*8+b%8]);
    end
-   $display("PASS product DDR FP16 NEG: 64 golden results, 8 input LOADs, 4 output STOREs, programAR=%0d dataAR=%0d AW=%0d B=%0d",np,nr,nw,nb);$finish;
+   $display("PASS product DDR FP16 NEG: 64 golden results, 8 input LOADs, 4 output STOREs, programAR=%0d dataAR=%0d AW=%0d B=%0d compatibility=%b",np,nr,nw,nb,g5_compat);$finish;
  endtask
  if(PEER_FULL)begin:g_fp16_events
    `define V1_RAW dut.u_fu_subsystems.gen_vxm_execution.u_vxm_subsystem
