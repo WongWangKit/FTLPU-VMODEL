@@ -81,6 +81,7 @@ module lpu_vxm_subsystem #(
 
 	// Every queue owns SRAM, prefetch, NOP cursor and absolute dispatch checks.
 	for(genvar queue = 0; queue < 8; queue++)begin : gen_queue
+		wire [95:0] raw_head;assign dispatch_word[queue]=raw_head;
 		lpu_vxm_local_imem_frontend #(
 			.QUEUE_ID(queue),
 			.IMEM_DEPTH(IMEM_DEPTH)
@@ -101,7 +102,7 @@ module lpu_vxm_subsystem #(
 			.schedule_cycle_i,
 			.issue_valid_o(dispatch_valid[queue]),
 			.issue_ready_i(dispatch_ready[queue]),
-			.issue_word_o(dispatch_word[queue]),
+			.issue_word_o(raw_head),
 			.issue_cycle_o(dispatch_cycle[queue]),
 			.configured_o(configured[queue]),
 			.ready_o(queue_ready[queue]),
@@ -132,7 +133,7 @@ module lpu_vxm_subsystem #(
 		lpu_vxm_sequential_decoder #(
 			.QUEUE_ID(queue)
 		) u_adapter (
-			.word_i(dispatch_word[queue]),
+			.word_i(raw_head),
 			.legal_o(),
 			.supported_o(),
 			.nop_o(),
