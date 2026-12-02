@@ -877,6 +877,11 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
    for(int i=0;i<2;i++)for(int b=0;b<2*V;b++)if(mem[16384+2*V*i+b]!==8'(37*i+b+1))$fatal(1,"stale payload after reload");
    $display("RECOVER overlap, second-segment R fault, stale generation and reload V=%0d",V);
  endtask
+ always @(posedge clk_i) if(rst_ni && mode==36 && ((ereq && erdy) || (edone && edack) || part || load_rec || t==1000 || t==2000))begin
+   $display("EXDBG t=%0d id=%0d req=%b/%b done=%b/%b slot=%d resident=%b state=%d cfg=%b p=%b/%b r=%b/%b epoch=%b ip=%b page=%b/%b ex_valid=%b desc=%b/%b qactive=%b",
+    t,eid,ereq,erdy,edone,edack,slot,resident,dut.u_expert.state,cfg,part,part_ready,load_rec,rec_ready,dut.admit_epoch,dut.ip_config,dut.page_armed,dut.page_pending,dut.ex_valid,dv,dr,dut.u_fu_subsystems.qctl_queue_active_o[0]);
+   if(t==2000 && resident==1 && !dut.u_expert.busy_o && !edone && !dv)$fatal(1,"expert control has made no promised progress under always-served DDR");
+ end
  task automatic p0_expert;
    int old_ar;
    p0_end_only=1;command(0,PROGRAM_LOADER_END);ldv=1;do @(posedge clk_i);while(!ldr);@(negedge clk_i);ldv=0;
