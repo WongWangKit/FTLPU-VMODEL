@@ -429,6 +429,12 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
    end
    $display("PASS product DDR FP16 NEG: 64 golden results, 8 input LOADs, 4 output STOREs, programAR=%0d dataAR=%0d AW=%0d B=%0d",np,nr,nw,nb);$finish;
  endtask
+ if(PEER_FULL)begin:g_fp16_events
+   `define V1_RAW dut.u_fu_subsystems.gen_vxm_execution.u_vxm_subsystem
+   always @(posedge clk_i)if(mode==60 && rst_ni && dut.program_running_o)
+     $display("G5 pipeline C%0d configSet=%h dispatched=%h fire=%b cfgLoad=%b execute=%b/%b phase=%h consumed=%h produced=%h",dut.program_schedule_cycle_o,`V1_RAW.configured,`V1_RAW.dispatch_valid,`V1_RAW.command_fire,`V1_RAW.config_load,`V1_RAW.execute_valid,`V1_RAW.execute_ready,`V1_RAW.repeat_phase,`V1_RAW.u_execution.tile_stream_consumed,`V1_RAW.u_execution.produced_valid);
+   `undef V1_RAW
+ end
  always @(posedge clk_i)if(mode==60 && rst_ni)begin
    if(dut.program_running_o)for(int q=0;q<208;q++)if(dut.local_mem_issue_valid[q])begin
      int stream_id,expected_word;
