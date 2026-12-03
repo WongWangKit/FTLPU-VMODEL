@@ -19,3 +19,17 @@ vite.config.d.ts
 .env
 .env.*
 !.env.example
+
+# Keep only the vendored project diagram skill visible; other agent state stays local.
+!/.agents/
+/.agents/*
+!/.agents/skills/
+/.agents/skills/*
+!/.agents/skills/drawio/
+/.agents/skills/drawio/*
+!/.agents/skills/drawio/SKILL.md
+!/.agents/skills/drawio/LICENSE
+!/.agents/skills/drawio/scripts/
+/.agents/skills/drawio/scripts/*
+!/.agents/skills/drawio/scripts/find-shapes.js
+!/.agents/skills/drawio/scripts/mermaid-to-drawio.js

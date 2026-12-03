@@ -1,0 +1,1064 @@
+{
+ "pages": [
+  {
+   "key": "top",
+   "title": "LPU 顶层 · 从 Host 到执行阵列",
+   "group": "总览",
+   "scope": [
+    "lpu_top",
+    "lpu_fu_subsystem_cluster"
+   ],
+   "width": 1840,
+   "height": 1318,
+   "links": [
+    {
+     "x": 649,
+     "y": 157,
+     "w": 205,
+     "h": 57,
+     "to": "ddr"
+    },
+    {
+     "x": 35,
+     "y": 270,
+     "w": 325,
+     "h": 55,
+     "to": "load"
+    },
+    {
+     "x": 66,
+     "y": 402,
+     "w": 264,
+     "h": 41,
+     "to": "idma"
+    },
+    {
+     "x": 66,
+     "y": 482,
+     "w": 264,
+     "h": 44,
+     "to": "load"
+    },
+    {
+     "x": 409,
+     "y": 283,
+     "w": 183,
+     "h": 60,
+     "to": "axi"
+    },
+    {
+     "x": 649,
+     "y": 283,
+     "w": 205,
+     "h": 60,
+     "to": "axi"
+    },
+    {
+     "x": 649,
+     "y": 474,
+     "w": 205,
+     "h": 60,
+     "to": "epoch"
+    },
+    {
+     "x": 916,
+     "y": 310,
+     "w": 168,
+     "h": 52,
+     "to": "data"
+    },
+    {
+     "x": 1151,
+     "y": 310,
+     "w": 204,
+     "h": 52,
+     "to": "weights"
+    },
+    {
+     "x": 1442,
+     "y": 310,
+     "w": 177,
+     "h": 52,
+     "to": "weights"
+    },
+    {
+     "x": 916,
+     "y": 404,
+     "w": 204,
+     "h": 52,
+     "to": "transport"
+    },
+    {
+     "x": 1161,
+     "y": 404,
+     "w": 209,
+     "h": 52,
+     "to": "transport"
+    },
+    {
+     "x": 1442,
+     "y": 404,
+     "w": 177,
+     "h": 52,
+     "to": "peer"
+    },
+    {
+     "x": 916,
+     "y": 493,
+     "w": 204,
+     "h": 52,
+     "to": "transport"
+    },
+    {
+     "x": 1161,
+     "y": 493,
+     "w": 247,
+     "h": 52,
+     "to": "transport"
+    },
+    {
+     "x": 30,
+     "y": 605,
+     "w": 1780,
+     "h": 55,
+     "to": "cluster"
+    },
+    {
+     "x": 646.2857142857142,
+     "y": 770,
+     "w": 78.71428571428571,
+     "h": 44,
+     "to": "west-mem"
+    },
+    {
+     "x": 645.2857142857142,
+     "y": 836,
+     "w": 80.71428571428571,
+     "h": 46,
+     "to": "west-mem"
+    },
+    {
+     "x": 550.5714285714286,
+     "y": 770,
+     "w": 78.71428571428571,
+     "h": 44,
+     "to": "west-mem"
+    },
+    {
+     "x": 549.5714285714286,
+     "y": 836,
+     "w": 80.71428571428571,
+     "h": 46,
+     "to": "west-mem"
+    },
+    {
+     "x": 454.85714285714283,
+     "y": 770,
+     "w": 78.71428571428571,
+     "h": 44,
+     "to": "west-mem"
+    },
+    {
+     "x": 453.85714285714283,
+     "y": 836,
+     "w": 80.71428571428571,
+     "h": 46,
+     "to": "west-mem"
+    },
+    {
+     "x": 359.1428571428571,
+     "y": 770,
+     "w": 78.71428571428571,
+     "h": 44,
+     "to": "west-mem"
+    },
+    {
+     "x": 358.1428571428571,
+     "y": 836,
+     "w": 80.71428571428571,
+     "h": 46,
+     "to": "west-mem"
+    },
+    {
+     "x": 263.42857142857144,
+     "y": 770,
+     "w": 78.71428571428571,
+     "h": 44,
+     "to": "west-mem"
+    },
+    {
+     "x": 262.42857142857144,
+     "y": 836,
+     "w": 80.71428571428571,
+     "h": 46,
+     "to": "west-mem"
+    },
+    {
+     "x": 167.71428571428572,
+     "y": 770,
+     "w": 78.71428571428571,
+     "h": 44,
+     "to": "west-mem"
+    },
+    {
+     "x": 166.71428571428572,
+     "y": 836,
+     "w": 80.71428571428571,
+     "h": 46,
+     "to": "west-mem"
+    },
+    {
+     "x": 72.0,
+     "y": 770,
+     "w": 78.71428571428571,
+     "h": 44,
+     "to": "west-mem"
+    },
+    {
+     "x": 71.0,
+     "y": 836,
+     "w": 80.71428571428571,
+     "h": 46,
+     "to": "west-mem"
+    },
+    {
+     "x": 66,
+     "y": 893,
+     "w": 672,
+     "h": 26,
+     "to": "west-mem"
+    },
+    {
+     "x": 1106.0,
+     "y": 770,
+     "w": 78.71428571428571,
+     "h": 44,
+     "to": "east-mem"
+    },
+    {
+     "x": 1105.0,
+     "y": 836,
+     "w": 80.71428571428571,
+     "h": 46,
+     "to": "east-mem"
+    },
+    {
+     "x": 1201.7142857142858,
+     "y": 770,
+     "w": 78.71428571428571,
+     "h": 44,
+     "to": "east-mem"
+    },
+    {
+     "x": 1200.7142857142858,
+     "y": 836,
+     "w": 80.71428571428571,
+     "h": 46,
+     "to": "east-mem"
+    },
+    {
+     "x": 1297.4285714285713,
+     "y": 770,
+     "w": 78.71428571428571,
+     "h": 44,
+     "to": "east-mem"
+    },
+    {
+     "x": 1296.4285714285713,
+     "y": 836,
+     "w": 80.71428571428571,
+     "h": 46,
+     "to": "east-mem"
+    },
+    {
+     "x": 1393.142857142857,
+     "y": 770,
+     "w": 78.71428571428571,
+     "h": 44,
+     "to": "east-mem"
+    },
+    {
+     "x": 1392.142857142857,
+     "y": 836,
+     "w": 80.71428571428571,
+     "h": 46,
+     "to": "east-mem"
+    },
+    {
+     "x": 1488.857142857143,
+     "y": 770,
+     "w": 78.71428571428571,
+     "h": 44,
+     "to": "east-mem"
+    },
+    {
+     "x": 1487.857142857143,
+     "y": 836,
+     "w": 80.71428571428571,
+     "h": 46,
+     "to": "east-mem"
+    },
+    {
+     "x": 1584.5714285714284,
+     "y": 770,
+     "w": 78.71428571428571,
+     "h": 44,
+     "to": "east-mem"
+    },
+    {
+     "x": 1583.5714285714284,
+     "y": 836,
+     "w": 80.71428571428571,
+     "h": 46,
+     "to": "east-mem"
+    },
+    {
+     "x": 1680.2857142857142,
+     "y": 770,
+     "w": 78.71428571428571,
+     "h": 44,
+     "to": "east-mem"
+    },
+    {
+     "x": 1679.2857142857142,
+     "y": 836,
+     "w": 80.71428571428571,
+     "h": 46,
+     "to": "east-mem"
+    },
+    {
+     "x": 1100,
+     "y": 893,
+     "w": 672,
+     "h": 26,
+     "to": "east-mem"
+    },
+    {
+     "x": 428,
+     "y": 624,
+     "w": 316,
+     "h": 53,
+     "to": "qctl"
+    },
+    {
+     "x": 56,
+     "y": 1106,
+     "w": 212,
+     "h": 55,
+     "to": "west-mxm"
+    },
+    {
+     "x": 66,
+     "y": 1033,
+     "w": 192,
+     "h": 55,
+     "to": "west-mxm"
+    },
+    {
+     "x": 66,
+     "y": 1173,
+     "w": 192,
+     "h": 40,
+     "to": "west-mxm"
+    },
+    {
+     "x": 308,
+     "y": 1106,
+     "w": 212,
+     "h": 55,
+     "to": "west-sxm"
+    },
+    {
+     "x": 318,
+     "y": 1033,
+     "w": 192,
+     "h": 55,
+     "to": "west-sxm"
+    },
+    {
+     "x": 318,
+     "y": 1173,
+     "w": 192,
+     "h": 40,
+     "to": "west-sxm"
+    },
+    {
+     "x": 560,
+     "y": 974,
+     "w": 212,
+     "h": 55,
+     "to": "west-mem"
+    },
+    {
+     "x": 570,
+     "y": 1033,
+     "w": 192,
+     "h": 55,
+     "to": "west-mem"
+    },
+    {
+     "x": 570,
+     "y": 1173,
+     "w": 192,
+     "h": 40,
+     "to": "west-mem"
+    },
+    {
+     "x": 663,
+     "y": 1107,
+     "w": 103,
+     "h": 47,
+     "to": "west-mem"
+    },
+    {
+     "x": 812,
+     "y": 974,
+     "w": 212,
+     "h": 55,
+     "to": "vxm"
+    },
+    {
+     "x": 822,
+     "y": 1033,
+     "w": 192,
+     "h": 55,
+     "to": "vxm"
+    },
+    {
+     "x": 822,
+     "y": 1173,
+     "w": 192,
+     "h": 40,
+     "to": "vxm"
+    },
+    {
+     "x": 1064,
+     "y": 974,
+     "w": 212,
+     "h": 55,
+     "to": "east-mem"
+    },
+    {
+     "x": 1074,
+     "y": 1033,
+     "w": 192,
+     "h": 55,
+     "to": "east-mem"
+    },
+    {
+     "x": 1074,
+     "y": 1173,
+     "w": 192,
+     "h": 40,
+     "to": "east-mem"
+    },
+    {
+     "x": 1070,
+     "y": 1107,
+     "w": 103,
+     "h": 47,
+     "to": "east-mem"
+    },
+    {
+     "x": 1316,
+     "y": 1106,
+     "w": 212,
+     "h": 55,
+     "to": "east-sxm"
+    },
+    {
+     "x": 1326,
+     "y": 1033,
+     "w": 192,
+     "h": 55,
+     "to": "east-sxm"
+    },
+    {
+     "x": 1326,
+     "y": 1173,
+     "w": 192,
+     "h": 40,
+     "to": "east-sxm"
+    },
+    {
+     "x": 1568,
+     "y": 1106,
+     "w": 212,
+     "h": 55,
+     "to": "east-mxm"
+    },
+    {
+     "x": 1578,
+     "y": 1033,
+     "w": 192,
+     "h": 55,
+     "to": "east-mxm"
+    },
+    {
+     "x": 1578,
+     "y": 1173,
+     "w": 192,
+     "h": 40,
+     "to": "east-mxm"
+    }
+   ]
+  },
+  {
+   "key": "ddr",
+   "title": "外部存储边界",
+   "group": "边界与 AXI",
+   "scope": [
+    "lpu_top",
+    "lpu_dma_shared_axi"
+   ],
+   "width": 1420,
+   "height": 654,
+   "links": [
+    {
+     "x": 48.0,
+     "y": 197,
+     "w": 257,
+     "h": 71,
+     "to": "axi"
+    },
+    {
+     "x": 1115.0,
+     "y": 337,
+     "w": 257,
+     "h": 71,
+     "to": "axi"
+    },
+    {
+     "x": 48.0,
+     "y": 477,
+     "w": 257,
+     "h": 71,
+     "to": "axi"
+    }
+   ]
+  },
+  {
+   "key": "axi",
+   "title": "共享 AXI · 两类请求与返回",
+   "group": "边界与 AXI",
+   "scope": [
+    "lpu_top",
+    "lpu_dma_shared_axi"
+   ],
+   "width": 1420,
+   "height": 794,
+   "links": [
+    {
+     "x": 1115.0,
+     "y": 197,
+     "w": 257,
+     "h": 71,
+     "to": "ddr"
+    },
+    {
+     "x": 48.0,
+     "y": 337,
+     "w": 257,
+     "h": 71,
+     "to": "data"
+    },
+    {
+     "x": 1115.0,
+     "y": 337,
+     "w": 257,
+     "h": 71,
+     "to": "ddr"
+    },
+    {
+     "x": 48.0,
+     "y": 477,
+     "w": 257,
+     "h": 71,
+     "to": "ddr"
+    },
+    {
+     "x": 1115.0,
+     "y": 477,
+     "w": 257,
+     "h": 71,
+     "to": "data"
+    },
+    {
+     "x": 48.0,
+     "y": 617,
+     "w": 257,
+     "h": 71,
+     "to": "data"
+    },
+    {
+     "x": 1115.0,
+     "y": 617,
+     "w": 257,
+     "h": 71,
+     "to": "ddr"
+    }
+   ]
+  },
+  {
+   "key": "load",
+   "title": "程序装载与东西分发",
+   "group": "程序与控制",
+   "scope": [
+    "lpu_program_control_system",
+    "lpu_program_load_subsystem",
+    "lpu_program_load_path"
+   ],
+   "width": 1420,
+   "height": 1074,
+   "links": [
+    {
+     "x": 48.0,
+     "y": 337,
+     "w": 257,
+     "h": 71,
+     "to": "idma"
+    }
+   ]
+  },
+  {
+   "key": "idma",
+   "title": "指令 DMA · 请求记账与响应缓冲",
+   "group": "程序与控制",
+   "scope": [
+    "lpu_instruction_dma",
+    "lpu_program_load_path"
+   ],
+   "width": 1420,
+   "height": 654,
+   "links": [
+    {
+     "x": 1115.0,
+     "y": 477,
+     "w": 257,
+     "h": 71,
+     "to": "load"
+    }
+   ]
+  },
+  {
+   "key": "qctl",
+   "title": "QCTL · 分区装载与事件唤醒",
+   "group": "程序与控制",
+   "scope": [
+    "lpu_qctl_global_subsystem"
+   ],
+   "width": 1420,
+   "height": 654,
+   "links": []
+  },
+  {
+   "key": "data",
+   "title": "数据 DMA · 读入、写出与长度检查",
+   "group": "DMA 与 Transport",
+   "scope": [
+    "lpu_dma_data_channel"
+   ],
+   "width": 1420,
+   "height": 654,
+   "links": []
+  },
+  {
+   "key": "weights",
+   "title": "专家权重 · 查表、调度与窗口",
+   "group": "DMA 与 Transport",
+   "scope": [
+    "lpu_top",
+    "lpu_dma_expert_loader",
+    "lpu_dma_weight_schedule_port"
+   ],
+   "width": 1420,
+   "height": 654,
+   "links": [
+    {
+     "x": 581.5,
+     "y": 337,
+     "w": 257,
+     "h": 71,
+     "to": "data"
+    }
+   ]
+  },
+  {
+   "key": "peer",
+   "title": "Peer · 主机与程序两条通路",
+   "group": "DMA 与 Transport",
+   "scope": [
+    "lpu_peer_subsystem"
+   ],
+   "width": 1420,
+   "height": 654,
+   "links": []
+  },
+  {
+   "key": "transport",
+   "title": "Transport · 准入、仲裁与路由",
+   "group": "DMA 与 Transport",
+   "scope": [
+    "lpu_top",
+    "lpu_transport_control",
+    "lpu_transport_native_router",
+    "lpu_transport_wave_arbiter",
+    "lpu_transport_context_admission"
+   ],
+   "width": 1420,
+   "height": 794,
+   "links": [
+    {
+     "x": 1115.0,
+     "y": 197,
+     "w": 257,
+     "h": 71,
+     "to": "data"
+    },
+    {
+     "x": 581.5,
+     "y": 337,
+     "w": 257,
+     "h": 71,
+     "to": "peer"
+    },
+    {
+     "x": 1115.0,
+     "y": 617,
+     "w": 257,
+     "h": 71,
+     "to": "cluster"
+    }
+   ]
+  },
+  {
+   "key": "epoch",
+   "title": "Epoch · 装载、启动与取消",
+   "group": "程序与控制",
+   "scope": [
+    "lpu_top",
+    "lpu_program_epoch_control"
+   ],
+   "width": 1420,
+   "height": 654,
+   "links": [
+    {
+     "x": 48.0,
+     "y": 197,
+     "w": 257,
+     "h": 71,
+     "to": "load"
+    },
+    {
+     "x": 1115.0,
+     "y": 197,
+     "w": 257,
+     "h": 71,
+     "to": "transport"
+    },
+    {
+     "x": 1115.0,
+     "y": 337,
+     "w": 257,
+     "h": 71,
+     "to": "axi"
+    },
+    {
+     "x": 48.0,
+     "y": 477,
+     "w": 257,
+     "h": 71,
+     "to": "cluster"
+    },
+    {
+     "x": 1115.0,
+     "y": 477,
+     "w": 257,
+     "h": 71,
+     "to": "load"
+    }
+   ]
+  },
+  {
+   "key": "cluster",
+   "title": "FU 集群 · 装载网络与双向流",
+   "group": "执行集群",
+   "scope": [
+    "lpu_fu_subsystem_cluster"
+   ],
+   "width": 1420,
+   "height": 1074,
+   "links": [
+    {
+     "x": 48.0,
+     "y": 617,
+     "w": 224,
+     "h": 71,
+     "to": "vxm"
+    },
+    {
+     "x": 1115.0,
+     "y": 897,
+     "w": 257,
+     "h": 71,
+     "to": "qctl"
+    }
+   ]
+  },
+  {
+   "key": "west-mem",
+   "title": "西侧 MEM · iMEM、DMA 与 SRAM 通路",
+   "group": "西半球",
+   "scope": [
+    "lpu_fu_subsystem_cluster",
+    "lpu_mem_subsystem"
+   ],
+   "width": 1420,
+   "height": 654,
+   "links": []
+  },
+  {
+   "key": "west-sxm",
+   "title": "西侧 SXM · 双向流与执行核",
+   "group": "西半球",
+   "scope": [
+    "lpu_fu_subsystem_cluster",
+    "lpu_sxm_subsystem"
+   ],
+   "width": 1420,
+   "height": 654,
+   "links": []
+  },
+  {
+   "key": "west-mxm",
+   "title": "西侧 MXM · 原生矩阵通路",
+   "group": "西半球",
+   "scope": [
+    "lpu_fu_subsystem_cluster",
+    "lpu_mxm_native_stream",
+    "lpu_mxm_core"
+   ],
+   "width": 1420,
+   "height": 654,
+   "links": []
+  },
+  {
+   "key": "east-mem",
+   "title": "东侧 MEM · iMEM、DMA 与 SRAM 通路",
+   "group": "东半球",
+   "scope": [
+    "lpu_fu_subsystem_cluster",
+    "lpu_mem_subsystem"
+   ],
+   "width": 1420,
+   "height": 654,
+   "links": []
+  },
+  {
+   "key": "east-sxm",
+   "title": "东侧 SXM · 双向流与执行核",
+   "group": "东半球",
+   "scope": [
+    "lpu_fu_subsystem_cluster",
+    "lpu_sxm_subsystem"
+   ],
+   "width": 1420,
+   "height": 654,
+   "links": []
+  },
+  {
+   "key": "east-mxm",
+   "title": "东侧 MXM · 原生矩阵通路",
+   "group": "东半球",
+   "scope": [
+    "lpu_fu_subsystem_cluster",
+    "lpu_mxm_native_stream",
+    "lpu_mxm_core"
+   ],
+   "width": 1420,
+   "height": 654,
+   "links": []
+  },
+  {
+   "key": "vxm",
+   "title": "中央 VXM · 配置、执行与流返回",
+   "group": "中央执行",
+   "scope": [
+    "lpu_fu_subsystem_cluster",
+    "lpu_vxm_subsystem"
+   ],
+   "width": 1420,
+   "height": 654,
+   "links": []
+  }
+ ],
+ "sources": {
+  "rtl/c2c_native/c2c_rx_ready_fifo.sv": "3144dd71d5456281d1f49b22be26d22e4cbb50aadca6e21fd6cdfed2793f2795",
+  "rtl/common/lpu_fifo.sv": "0bf8707179c415ca32730c96ff96dc9c158c6fe9f5c3ad62d52c9bc5f23c5217",
+  "rtl/common/lpu_sram.sv": "5f6aa4ffd68fe71a6eee25d9d98343b834660cbef3d10f14e0af35ec3f990e77",
+  "rtl/core/lpu_control_pipeline.sv": "61d11cb5cd41122a42a25ddcfd4d676fb31fafad8fd2c19b9ff6496104cb46d4",
+  "rtl/core/lpu_fu_subsystem_cluster.sv": "f7da1f6345480e823f8265177558df4aa84ba5864c07d1b84280ef848fe0717b",
+  "rtl/core/lpu_native_config_pkg.sv": "2f06363d7506bfe8a383ae995a6437fe45df579d83cafddabb6ff0d4944709a6",
+  "rtl/core/lpu_pkg.sv": "871a1f2dc3b1d2b41dd8e6a5ac982a3ceb9adf98ec25632bc8400afbee2608ad",
+  "rtl/dma_native/lpu_dma_data_channel.sv": "8371c9638667af8f64d5c584f2aa700d328c3b111b2d7b715959c7f17bdc6fc6",
+  "rtl/dma_native/lpu_dma_expert_loader.sv": "cded4133db505977c5b3acaf9bed7864d27cc819bcfd784dcdcd3216f580de26",
+  "rtl/dma_native/lpu_dma_mem_wave.sv": "23309ffab47107d7a9d2153cb0c464d6e3ca207f9ac0cc78f4d488ac884cb317",
+  "rtl/dma_native/lpu_dma_return_order.sv": "3197549f3ec2f7c0d66dbe050e85dd42465db04580bcd29a2851c11d3a5ec5b6",
+  "rtl/dma_native/lpu_dma_shared_axi.sv": "5b8dfe78f18607e67d4f144f46b1746ffa5c5865f1c15aef0540e7f0741a424c",
+  "rtl/dma_native/lpu_dma_weight_schedule_port.sv": "37e52783db27029b599ea3e6332e21424d0c25304d4ee034c1f2cf8dd875023e",
+  "rtl/dma_native/lpu_dma_weight_window.sv": "63974f8b943a0bc935cce259bd8cdacb2bd9a2c6ddf3605111f634ac90ae6575",
+  "rtl/dma_native/lpu_transport_context_admission.sv": "1d3c6d9c20f197e0356c6c50116f9b9ca0e2b1991c419ff3440b0b9717496f3c",
+  "rtl/dma_native/lpu_transport_native_router.sv": "f6d785cd288a258f641d44371d7ef25c2297772f591227b241c2af4b47140217",
+  "rtl/dma_native/lpu_transport_wave_arbiter.sv": "6190a73a59b74464b73c9a44e67aa93e2ba84b091e7061498c323f1b32a0256d",
+  "rtl/icu/icu_mem/lpu_mem_imem_fetch.sv": "8320c468eb5840967f9c485c927790a4742646f7e94afc5de5c92f79d1773d02",
+  "rtl/icu/icu_mem/lpu_mem_local_imem_frontend.sv": "756d4cef65681e8b0678d7576a0750d4f007d500d76276f7101b01f90bd5a436",
+  "rtl/icu/icu_mem/lpu_mem_local_imem.sv": "37e60389b095887fe4478ce9a6ec757167c14a1fa49f0a8553e3003d06d70a31",
+  "rtl/icu/icu_mem/lpu_mem_macro_frontend.sv": "ef1d01bd1d43375b1c4f021b9545c9c08daf9c315aa8df9a073f13f2f2da64c1",
+  "rtl/icu/icu_mem/lpu_mem_macro_scheduler.sv": "63f13a5bd48b08b1c25c075aceb709906bad4eff706aa43f6d7363960d4f08bd",
+  "rtl/icu/icu_mxm/lpu_mxm_imem_fetch.sv": "e4d7034f23f4332b2ccc06835994608eec3dd62f28ef0000b8cedbd70dc83988",
+  "rtl/icu/icu_mxm/lpu_mxm_isa_pkg.sv": "65c33ef186244e63d5261142c7a85b8fabb3ad3fe9d4df2153b59e3884f9d739",
+  "rtl/icu/icu_mxm/lpu_mxm_local_imem.sv": "d9927a26d815909040c979ae5ce43c94dfda301d07040b840524f45e383c00d9",
+  "rtl/icu/icu_mxm/lpu_mxm_macro_decoder_core.sv": "f91c5d30b932279d73ab2446a446990f2aa4c3fbe111ac1af8a7747909bb18c5",
+  "rtl/icu/icu_mxm/lpu_mxm_macro_frontend.sv": "4172113679e2445497c75a939f70b004f0ce73d3481bdec303e09275d1adcd8b",
+  "rtl/icu/icu_mxm/lpu_mxm_macro_scheduler_core.sv": "ccc114075e934ad2cf62ad5551050f63315966ba355879c0e73c7c010ca3454a",
+  "rtl/icu/icu_program_distribute/lpu_program_distribute_relay_chain.sv": "017db8b04db2868a415bc94c05d17a740a4cab8fec8e91842f44f540089b0066",
+  "rtl/icu/icu_program_distribute/lpu_program_distribute_relay.sv": "01d0753d0c8b116e41d00f617970e25c4bb576c087db952af70f71790290324f",
+  "rtl/icu/icu_program_load/lpu_instruction_dma.sv": "7060bd402777e1c1e53a3ba65cc4933ff28eac27e943d6c6ef1d60ba27b332f6",
+  "rtl/icu/icu_program_load/lpu_program_load_config_fifo.sv": "f85bab60caa39636622cd6e1aab019a487920169ac674925f22b2d60ff450a14",
+  "rtl/icu/icu_program_load/lpu_program_load_path.sv": "8c73026be39175ceb9911d60aadf67a7d9fcc91aa5ad39947e986f8cbc5e3266",
+  "rtl/icu/icu_program_load/lpu_program_load_reassembler.sv": "b791acd41f6fd9c917555892d20ccc0d6b40afadf300f9f1e443c3454dc56bc0",
+  "rtl/icu/icu_program_load/lpu_program_load_word_fifo.sv": "a4a8d6a9adf205993fd623c566cffcf3914794fd2b349e501f58aab16db8244b",
+  "rtl/icu/icu_qctl/lpu_qctl_controller.sv": "9ae2eac374464b5f22c6db1bd470e3ee20bdd200082bfe693a809d012bf3921c",
+  "rtl/icu/icu_qctl/lpu_qctl_endpoint.sv": "a5d54c9788c5fd480cc72661ba182396e8d70de258c615a2528b634e606f1cff",
+  "rtl/icu/icu_qctl/lpu_qctl_global_subsystem.sv": "b09850c96ea48fc2126a075b200a8cdd33ae5514b4ba4c9526c09187047daa3c",
+  "rtl/icu/icu_qctl/lpu_qctl_load_manager.sv": "2932598782b95ce5a8c780dc65893761d9c7e1891674aa20822ba0bdeb55f78b",
+  "rtl/icu/icu_qctl/lpu_qctl_pkg.sv": "a28d6b7f702651ed177cb53de2cb49d4071ffb6e61387602fedf3eddd5a7a145",
+  "rtl/icu/icu_qctl/lpu_qctl_relay_chain.sv": "e7718a48c322c5ed15fcbc737f0bfe14981eff026157f20ed429db0ce34b30de",
+  "rtl/icu/icu_qctl/lpu_qctl_relay.sv": "5fdcd666136acf1b5bafe5b58ae98bd95ff051afa5fc3e110b3e20ec0106a829",
+  "rtl/icu/icu_sxm/lpu_sxm_native_issue_calendar.sv": "15bd10c81856915ea53b8822b41648c3f3349bdb1dc739c1606cd48b54c3ae32",
+  "rtl/icu/icu_vxm/lpu_vxm_instruction_controller.sv": "60a8d4b4e92bcacd86963e1d003312513b80a24e0fe51df44ca371e7a455e55f",
+  "rtl/icu/icu_vxm/lpu_vxm_local_imem_frontend.sv": "fccab7f18dd9da750b817831c6957b94a5a463ff951c47650be78e4503b7f9d0",
+  "rtl/icu/icu_vxm/lpu_vxm_sequential_decoder.sv": "b2e81e0b7724a341eb27d7b9777ce83855de7143ecd7b117bc1899249f8a874c",
+  "rtl/icu/icu_vxm/lpu_vxm_subsystem.sv": "7b2c3b0af5d67e5dad86a323630cf6912457bb22ea1ffe54983340dd70256489",
+  "rtl/icu/lpu_qctl_event_buffer.sv": "47de6e9421bcba65792d928faf4dc6668443d88f1f4a32915bdfee34527fafeb",
+  "rtl/icu/lpu_slice_issue_frontend.sv": "2c16786db68e39dce12122a9f56bb76ff7664b8ccd1ca4028a893509d08a679e",
+  "rtl/integration/lpu_mem_srf_integration.sv": "df291cf41f48801c0e87378ad606837930705bee258ff33b7aca364c26f57bf5",
+  "rtl/integration/lpu_peer_native_port.sv": "4ffc14c099c9a3b1db81d73f187e11d471d7a55fce2eef47913501e7a23a338d",
+  "rtl/integration/lpu_peer_program.sv": "96bb7a0fbf0509f3a32817526e6a729f6dbc7a897a3e7d1a83261689ff5953e2",
+  "rtl/integration/lpu_peer_subsystem.sv": "5e2f4a1211c9cb4bd99324a184aeca355a92f94a8b49fe5b719f0f8eeef10a31",
+  "rtl/integration/lpu_product_program_relay.sv": "accdf3fcf7ec1f147f59e32d110927ac1f15f94fce2d6bdb317c7cc70e6632c5",
+  "rtl/integration/lpu_sxm_triangle_mem_adapter.sv": "49677d0c49b18b32f84774289d40e937faa01be2f91e5962d166bc47ef6ccde8",
+  "rtl/integration/lpu_sxm_writetap_completion.sv": "18436cf4dd6fbc2ec898ad477d4268dbe51ad8db2d6419f9a4bb792401570508",
+  "rtl/integration/lpu_transport_control.sv": "6c4129c434d4b00e4f5d8bdc910b13433417cbfeb27d9d363ca8a3220899d82a",
+  "rtl/integration/sxm_triangle_writetap_core.sv": "fe6d3907ed7beb0d18560dc06a7adb257e0d70e548c6a66f3c4ddbcc98c3eb85",
+  "rtl/lpu_top.sv": "eaef7152f62f02aa63d64eecf22109b8b4269dac5c6a62749e7de9e85123ce50",
+  "rtl/mem_native/mem_bank_control_column.sv": "3e4985f3d8c52a97cd54c1fdf0edeac3af81b67a4c1669255cd6d136e22deeb3",
+  "rtl/mem_native/mem_bank_superlane_leaf.sv": "bb58c239930e98468b95090defe7b1d328262189751590cea4dc3026bc975bbd",
+  "rtl/mem_native/mem_group.sv": "88d2c2dffe7649994f1cd0536ed704aea3b237cad347b4ea6215300d6233e0df",
+  "rtl/mem_native/mem_hemisphere.sv": "d3a06c8130a438275a5cc4bce59c6c4526da0a81b79d053a13e06f11d99d8b00",
+  "rtl/mem_native/mem_logical_bank_column.sv": "178eca81680a111885aae653444836f1e64510223df447854620e53a7744c8b9",
+  "rtl/mem_native/mem_slice.sv": "bc519a205d1ae14f0c246e9ed44c75ed8a398f6085c39b6b63c14f68f4aac714",
+  "rtl/mem/lpu_mem_macro_decoder.sv": "bfebf9c54ccf21db7999f9ca181b49511021c82ac40fac1d114a818ac06d36f7",
+  "rtl/mem/lpu_mem_subsystem.sv": "6ade3c55fb1fabff7c6f9f255b576dec2ed43ec547320389c3be41489bc98557",
+  "rtl/mxm/legacy/lpu_mxm_legacy_control.sv": "0c0d43292ba059932c436afc0a681176142feb9c21c33402b92d9210ab95456e",
+  "rtl/mxm/lpu_mxm_accumulator_bank.sv": "46a1c094d85dc498ccbe5f7e8306fa3584f26cac85604d0ea831a18a2dd665cf",
+  "rtl/mxm/lpu_mxm_accumulator_sram.sv": "055ea5b5018bf0dbe38420d674048a0cc01acb07742d1cea4711a967dcef94c4",
+  "rtl/mxm/lpu_mxm_accumulator.sv": "130ff495bbff7c1b3f9ab813114b3133beaba73e8c71a7898e923a3fc2dc90ea",
+  "rtl/mxm/lpu_mxm_backend_column.sv": "63792a359f2df05847bdb5911a19aa0d066667e20372cc808e9ffa6b1d06ad3c",
+  "rtl/mxm/lpu_mxm_backend_isa_pkg.sv": "2a5c4027b19f3bbeb51ca1241f5d6cc0e322c30a39d9879757da17048e851345",
+  "rtl/mxm/lpu_mxm_backend.sv": "5c2aa121960a26eab26b4e083546509e9e325634df494a1c9db7c4fb612738f0",
+  "rtl/mxm/lpu_mxm_bf16_dot_csa.sv": "400ba9e2e3dfcaadee323c178803f3e7cb3fc84d9854c3a1d668e88be611722d",
+  "rtl/mxm/lpu_mxm_block_accumulator.sv": "2e04335ce37a5fefce3f05a01898aac78874a5f604a6b16286be1cd28e822a28",
+  "rtl/mxm/lpu_mxm_command_queue.sv": "8e968b05ed5ec60feb4fdd6e2fffe298e167f7550a160c637073b9de8c81befe",
+  "rtl/mxm/lpu_mxm_compute_macro_decoder.sv": "a810e312ad4883e32bf12bcfadab8f8fdee043cb9e828046011bdd05af9a92d5",
+  "rtl/mxm/lpu_mxm_compute_macro_frontend.sv": "52fbed1394d4e2e0305fe2436be6f5553bb15233e47cd1554325bf37775b2830",
+  "rtl/mxm/lpu_mxm_compute_macro_scheduler.sv": "d118e44df66be0a14976e6e938b63800e91b775ca1a2b9e883d452d4cba2d930",
+  "rtl/mxm/lpu_mxm_compute.sv": "a0d390b6f0f4ada5f1fd1a87c6a38858c2b583681811550bc0c85be626e4ea90",
+  "rtl/mxm/lpu_mxm_config_pkg.sv": "11b062ddfc267632f4e3e4002823b04a6fbc9bdede49f54af7d11667fa8f1ba7",
+  "rtl/mxm/lpu_mxm_control.sv": "55e24f71af9f37d6b6abadd7744471845d94553c5584dd85e6d9d533938c8ba4",
+  "rtl/mxm/lpu_mxm_core.sv": "a34df8fdfe2cc420b56db9fc187a24f33039e067fa351d277219b5e84dae67ad",
+  "rtl/mxm/lpu_mxm_dequant_control.sv": "0f43a51e63062d631daf5da0f9258d34a56d38a3ede329d40c523841a0a76cd6",
+  "rtl/mxm/lpu_mxm_dequant_macro_decoder.sv": "dbe18b58a3904ec81fcd2646b73ae175270db7129a142125bcf0e26439326ac6",
+  "rtl/mxm/lpu_mxm_dequant_macro_frontend.sv": "82b8554751fb08bf1b312bfb23165f930674c393a843ed22ee575594c0643f51",
+  "rtl/mxm/lpu_mxm_dequant_macro_scheduler.sv": "8d5475fd5fe2155c79ff9469b4ba18e44b5aa64d28a841397f56a4840321a3f6",
+  "rtl/mxm/lpu_mxm_dequantizer.sv": "fc4ad177017206389e43102d3c0854210b2d0b7872de9ec477eeb23f0b7ffda4",
+  "rtl/mxm/lpu_mxm_dot_bank.sv": "4b0e10dbec7aeb97ddb190727b2bfa2d64147ff6f9b8ae7a805d3c0c3ac0be52",
+  "rtl/mxm/lpu_mxm_fp32_add_pipe.sv": "50fec698e8a71156ba3a5167c30268cccc6e313355333ab3e84d6a529d009223",
+  "rtl/mxm/lpu_mxm_frontend.sv": "a995219a9c508386148c0383723f0195fd8f51796034bd7af0c2ce3e131dcd65",
+  "rtl/mxm/lpu_mxm_instruction_wave.sv": "dd64f8e6dffc1ade5b04bb37594b7afee7ba7b3e9ad47cf63c798ff7529936ca",
+  "rtl/mxm/lpu_mxm_issue_queue.sv": "198377420123d6d3caf83ae5d5bdb87fa078382a0e64b008439fa1d365d131a3",
+  "rtl/mxm/lpu_mxm_load_macro_decoder.sv": "966021ef4d379f04706c2b3c70deeb45c7be1fbd809a4820cfc913585bd959a2",
+  "rtl/mxm/lpu_mxm_load_macro_frontend.sv": "709edd8fc7bfc1ce099212e82fa7e0828095ac4216816a7f0991140cb11e4509",
+  "rtl/mxm/lpu_mxm_load_macro_scheduler.sv": "fe74d080cefce2d619a8c793ecf8aee401917e99e6542f3dfe09a22121194c81",
+  "rtl/mxm/lpu_mxm_local_coordinator.sv": "bad3c4cb4c3e0460ebae03d6d8fc426b76fc86b8df8bf278a24a91d7d7e53077",
+  "rtl/mxm/lpu_mxm_local_imem_frontend.sv": "48a3a1a77be69e0acbcb73eddb649436cce5fe66dacbd7fe58a4d9dd6dc27bfd",
+  "rtl/mxm/lpu_mxm_macro_decoder_core.sv": "0aab0e74c2139442ad04e35a07c41315956144885d7719c846ad3d0fe405f072",
+  "rtl/mxm/lpu_mxm_native_stream.sv": "00128e87e934c119f40184674616f2ce42f8c1ffd48e129680e3122046e38df1",
+  "rtl/mxm/lpu_mxm_output_pipe.sv": "1f82b7914f580ce1ecfefcb0fe27b8e4f61e1a2316fd38a28fedecbc87453ded",
+  "rtl/mxm/lpu_mxm_result_return.sv": "642f6fb376d732d76b1783328a3d4d7be9ff85ab706d139ad6d65f919d99d291",
+  "rtl/mxm/lpu_mxm_shared_accumulator.sv": "2547d28680754ddff85104571e9b6bc7040cb0a89f69631cf3a743c502b963ac",
+  "rtl/mxm/lpu_mxm_slice.sv": "d1b120fdb738c3919b95fc72a189134a52e6a08dd3c5e82c679c08b8141831d2",
+  "rtl/mxm/lpu_mxm_subsystem.sv": "cb08082b0abecce4efde52738f276034d5c8a58ade2c6d022a15783ab7a8e153",
+  "rtl/mxm/lpu_mxm_supercell_math_pkg.sv": "349f67b506faa8ece39f2cc49464a0dd042dce86225e20404cc2140a5b4011ba",
+  "rtl/mxm/lpu_mxm_supercell.sv": "28e1974cb207435baad2826cff472ca544cfce24a7de31d479fc30affd4aa30f",
+  "rtl/mxm/lpu_mxm_vector_acc_bank.sv": "c3f32fcbe828e616c925ce13bd20183b6aea55ff6190d57bb66abc13b2196158",
+  "rtl/mxm/lpu_mxm_vector_array.sv": "6bad08cfe27619e3d2de1e838327048a369ff3df047c9291c6f202624a21e653",
+  "rtl/mxm/lpu_mxm_weight_buffer.sv": "e767acecdc9fb37936d41fbc259898c4afad9d8b68a020cafc5f5b182b4ba9d5",
+  "rtl/mxm/lpu_mxm_weight_dequant_pipe.sv": "fbd99aaede32fee7b8c6a8ca05562871bec3df1891474a99d87c180feb048644",
+  "rtl/program_load/lpu_program_axi_read.sv": "16132afad42aa1c13cd696937df98d0bf64bfb3c321a916ccd6138e97382f136",
+  "rtl/program_load/lpu_program_control_system.sv": "db5cd2e99158f795b83b7194b0ee8d3bcff869cd178940360cdfe36b2a742d30",
+  "rtl/program_load/lpu_program_epoch_control.sv": "f9964ab41357a55f95b9921f5c6673b43211e1023eaaf7965386514588bfb38e",
+  "rtl/program_load/lpu_program_load_distributor.sv": "b7dded38fe629a9a6fdf5b4572249d9fc19fdfd1ba141492d7141b85f3a099c0",
+  "rtl/program_load/lpu_program_load_elastic_stage.sv": "9ce6587466b520efa24234f5254ca1f70510c59daf0903b55232294a58dc87da",
+  "rtl/program_load/lpu_program_load_pkg.sv": "83a0e4314bd8a88f01c5c8f34cb4e841db407d8469d4ef6f59936dac162b793b",
+  "rtl/program_load/lpu_program_load_subsystem.sv": "854381407dedf63ed2f7611ef4ff263463da52c461744c264934f7c01b2c7f52",
+  "rtl/program_load/lpu_program_loader.sv": "4a18a98a1096725a920750d6aaddc66152cefb460dfff7d31fdf52ce3da24bf8",
+  "rtl/program_load/lpu_program_prime_window.sv": "6704085ca3a1bd9224aca4ddb7de3992e4579c806d5062350453907f140a25d8",
+  "rtl/queue/lpu_queue_fifo.sv": "f8ae36f61eb983ad1eee109bada3e869b6ba7e59e7c8c4b854f1a874bbe2637a",
+  "rtl/srf/ftlpu_sr_column_dir.sv": "7666cd0aa22aeb2a043f8de0e86753479c3fe81b885f4f65279093ab64e4743e",
+  "rtl/srf/ftlpu_sr_direction_fabric.sv": "90c16a33d5bd46a6654917ba818aaba26030199eb347e1fe163b151d9519a0ec",
+  "rtl/srf/ftlpu_sr_hemisphere_fabric.sv": "0f5c9a0e0bedee04b535599091d3cf75a27206e20c91267f8307d4c82b008efd",
+  "rtl/srf/ftlpu_sr_superlane_col_dir.sv": "bd3eee09abfb939209385611a04fd085481983a7a93ef015864ab1157aeb1405",
+  "rtl/sxm_native/sxm_compat_decode.sv": "a656fa2728aa2973e6b41f7fcf9740dcb550dfe328ef5e62594d1f8053831fe1",
+  "rtl/sxm_native/sxm_compat_engine.sv": "22cde90fa0853feda79d2c15e6efd45e6429a4ad89b7ed910bc3052151dcc811",
+  "rtl/sxm_native/sxm_triangle_core.sv": "c94a78de699236180de9972250510c5839169cd809f115605929b08835a1b380",
+  "rtl/sxm_native/sxm_triangle_full_core.sv": "776803f5fed3efbb9f612cc2536097864f7bd60b0b8f4e5ea8b59d152ca9b926",
+  "rtl/sxm_native/sxm_triangle_row_frontend.sv": "ef33ca9a07cb84f6e4935ba464d4b18b60b2066e7f8998ba9bdbce191429027a",
+  "rtl/sxm/lpu_sxm_stream_boundary.sv": "d6d4468e16d90e6546c020193f4acb9b6971408a88df69f7896e40963729bab5",
+  "rtl/sxm/lpu_sxm_subsystem.sv": "598291c70761f9afb80426c4eb8e87aeacc3667dd12295c32df0daaff80c20ca",
+  "rtl/vxm/lpu_vxm_alu.sv": "daf3cc40b8f44aaaf7c8f31ae1d195c786565ba897b0f2cab1b823dcce6c63ad",
+  "rtl/vxm/lpu_vxm_basic_alu.sv": "a15114ee9f0105c0dbf1a247a355d425a01a65626e98d947d56820f95594b338",
+  "rtl/vxm/lpu_vxm_basic_opcode_decode.sv": "cb15ed1f60c5bad4f3648138f1d445498208c62aee06c48e60682b4bfcb71f1d",
+  "rtl/vxm/lpu_vxm_control.sv": "3b756bcc7dc275e3f1408b41d2c61ae5c9c1bd686c57c503546109fef894fce7",
+  "rtl/vxm/lpu_vxm_csa3_2.sv": "192d4588a83bd5647fde4d2f4f4a63542dcc86a97957f582f47dd32383396a88",
+  "rtl/vxm/lpu_vxm_datapath_mux.sv": "a6646e18adf2937280cb24f4bd65545285cb3806a06fcfe2c08fc4b27db5632d",
+  "rtl/vxm/lpu_vxm_execution_stage.sv": "89334aa595e666c3a500973ec9ae6fa7283c5299960a6d7b9747bc962b3227ee",
+  "rtl/vxm/lpu_vxm_float_unpack.sv": "b6fdbee3a27b8ee414f4f8529c191a8ebf530a0caab68610e695ac352a7d0d31",
+  "rtl/vxm/lpu_vxm_fp16_pkg.sv": "a8223b5055dd0eab70ae4ad254a1c6a4aa4a1230582c08c923e6961e82b695a1",
+  "rtl/vxm/lpu_vxm_fp32_newton_multiplier.sv": "2e630ee4d14d387e6e9262c7efd30e902d58ec68238c6d1cc983d29dda8e31c5",
+  "rtl/vxm/lpu_vxm_fp32_rsqrt_correction.sv": "42809125166b8fcd46c6af637fc36955820bd1a7efc617094502284fadc88b69",
+  "rtl/vxm/lpu_vxm_global_config.sv": "2b4bd3af1d849dc136ce712712e47333d8f1ca1b9dffa8b013f17fb871d5cc28",
+  "rtl/vxm/lpu_vxm_grouped_lzc.sv": "898f9ba1b987d42774d7f38259d8c6b970be613af75409f74953b03e3dde681f",
+  "rtl/vxm/lpu_vxm_input_converter.sv": "c4916b5940545577831a8c3e8b85a76aa5c67e26736cc33c7cc3c3de3e0f6565",
+  "rtl/vxm/lpu_vxm_local_decoder.sv": "2386594e5dacfc662b60b443515ba8450f7ebc073538dc7eb801116a3a44cf85",
+  "rtl/vxm/lpu_vxm_log_math_pkg.sv": "6b09295b6dd1865763835c26119fb4312460ca9ca7c55fef0524d39366795d93",
+  "rtl/vxm/lpu_vxm_log.sv": "11f77045ac8665e628fc27439a9711d3d0d9e46d2fc4a7de9eab86a9bcf44163",
+  "rtl/vxm/lpu_vxm_lut_sram.sv": "cf10f7726c2da7f03902c04fa9d4cea65608322b215a7e42f469fdac63e2981f",
+  "rtl/vxm/lpu_vxm_math_pkg.sv": "11cd922c52f09ba5265692fea9fe57339b4cc947a0f557100e3f5faedc3c3051",
+  "rtl/vxm/lpu_vxm_mul8x8.sv": "b713a8891b8376ce0f697dfa6c75aa43dbd3eefb43972209df2b8149e24fd25c",
+  "rtl/vxm/lpu_vxm_recip_linear_fixed.sv": "8501f39ec210fd1208a06d6ec5bf728e161e4954d475ab952c2e1483da31ef45",
+  "rtl/vxm/lpu_vxm_rsqrt_linear_fixed.sv": "116d3d5d9b30adc0edd08a72021b7502c30a7a3a23d66dd60e200b565854d22e",
+  "rtl/vxm/lpu_vxm_segmented_addsub.sv": "f365cb941a1eead541bb221c981310c029e23806dae9760bd02db3d1a804e184",
+  "rtl/vxm/lpu_vxm_shared_float_adder.sv": "0d40e12c778cb8110109f46c4273cf5d04b5c437ed55917fc59c1720392b55e5",
+  "rtl/vxm/lpu_vxm_shared_float_compare.sv": "98b550c91689a36a48ae36c7587693928a599a18d22e7ace6f45d9cc4cdff16d",
+  "rtl/vxm/lpu_vxm_shared_float_multiplier.sv": "126843210c31813cca55895fed0bcfec6a47530d0ce9530e1715a4243da533eb",
+  "rtl/vxm/lpu_vxm_shared_left_shift.sv": "a257cea47019fd21ad8aec3514a7c31ead6d64987c7d0f8b406183d375f3bbf4",
+  "rtl/vxm/lpu_vxm_significand_multiplier.sv": "e66ee0500a005031ba5fce30f05ad6e568c009adb8bc761c4cfc85678d025bd1",
+  "rtl/vxm/lpu_vxm_slice.sv": "df5008bb70fbc40b6a9b17ba6e41c81f49ab05f96238d8ae265792f1262fe212",
+  "rtl/vxm/lpu_vxm_special_alu.sv": "831ff411df61fd2d61e9908d3c0f7e8da9b952bd23f25ef1504c427a6d60e888",
+  "rtl/vxm/lpu_vxm_special_coefficient_multiplier.sv": "44009315fbd843db51bca33ea14bb2b2d14bf7d5ecc1bf09b422673f55e8589e",
+  "rtl/vxm/lpu_vxm_stream_bridge.sv": "29c2d712a53d499adb0fc105fa986afc8997518de52dfddbd493c7f98f9c6732",
+  "rtl/vxm/lpu_vxm_tile_execution.sv": "752a2ec9a607911828cee886a9de6ee09ba050842c4a7639e79ca924ec2fb951",
+  "rtl/vxm/lpu_vxm_tile_lut.sv": "e2663b27001b8a71c4e51daaaf66fe0b998d7bd0d8d695de90dd32f0060f0959"
+ }
+}

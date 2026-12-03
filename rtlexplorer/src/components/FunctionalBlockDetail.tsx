@@ -5,9 +5,9 @@ import MemFunctionalExplorer from './MemFunctionalExplorer'
 import MxmFunctionalExplorer from './MxmFunctionalExplorer'
 import SxmFunctionalExplorer from './SxmFunctionalExplorer'
 import VxmFunctionalExplorer from './VxmFunctionalExplorer'
-import FuArchitectureOverview from './FuArchitectureOverview'
+import FuArchitectureOverview, { fuFitOptions } from './FuArchitectureOverview'
 import { buildHardwareQuickSpec } from '../lib/hardware-spec'
-import type { ArchitectureDrillInterface, ArchitectureDrillNode, PhysicalFunctionalBlock, PhysicalInterface, RawConnection } from '../types'
+import type { ArchitectureDrillInterface, ArchitectureDrillNode, PhysicalFunctionalBlock, PhysicalInterface, RawConnection, ModuleDefinition } from '../types'
 
 interface Props {
   block: PhysicalFunctionalBlock
@@ -25,6 +25,8 @@ interface Props {
   onSelectNode: (id: string) => void
   onSelectInterface: (id: string) => void
   onSelectPhysicalInterface: (id: string) => void
+  fuDefinition?: ModuleDefinition
+  onOpenRtl?: () => void
   onOpenIsa: () => void
 }
 
@@ -53,8 +55,9 @@ function StorageNodeDetail({ node, nodes, interfaces, onOpenInspector }: { node:
   </div>
 }
 
-export default function FunctionalBlockDetail({ block, nodes, drillInterfaces, physicalInterfaces, rawConnections, currentNodeId, selectedNodeId, selectedInterfaceId, selectedPhysicalInterfaceId, viewState, onBack, onNavigate, onSelectNode, onSelectInterface, onSelectPhysicalInterface, onOpenIsa }: Props) {
+export default function FunctionalBlockDetail({ block, nodes, drillInterfaces, physicalInterfaces, rawConnections, currentNodeId, selectedNodeId, selectedInterfaceId, selectedPhysicalInterfaceId, viewState, onBack, onNavigate, onSelectNode, onSelectInterface, onSelectPhysicalInterface, onOpenIsa, fuDefinition, onOpenRtl }: Props) {
   const [zoom, setZoom] = useState(1)
+  const [detailScales, setDetailScales] = useState<Record<string, number>>({})
   const [fullscreen, setFullscreen] = useState(false)
   const workspaceRef = useRef<HTMLDivElement>(null)
   const flowRef = useRef<ReactFlowInstance<any, any> | null>(null)
@@ -105,7 +108,17 @@ export default function FunctionalBlockDetail({ block, nodes, drillInterfaces, p
 
   if (!current) return <div className="inline-empty">当前功能块缺少多级架构节点。</div>
 
+  const customFu = ['mem','mxm','sxm','vxm'].includes(block.kind)
+  const useDomZoom = customFu ? !!current.parentId || block.kind === 'mxm' : !children.length
+  const detailScale = detailScales[currentNodeId] ?? 1
+  const changeZoom = (direction: -1 | 0 | 1) => {
+    if (useDomZoom) { setDetailScales(s => ({...s,[currentNodeId]: direction === 0 ? 1 : Math.max(.5,Math.min(4,(s[currentNodeId] ?? 1) * 1.25 ** direction))})); return }
+    if (direction === 0) void flowRef.current?.fitView(customFu ? fuFitOptions : current.layout === 'qctl-overview' ? {padding:.08,maxZoom:1.05} : {padding:.16,maxZoom:1})
+    else if (direction > 0) void flowRef.current?.zoomIn()
+    else void flowRef.current?.zoomOut()
+  }
   const rememberView = () => {
+    if (useDomZoom) return
     const viewport = flowRef.current?.getViewport()
     if (viewport) viewState.set(currentNodeId, viewport)
   }
@@ -125,11 +138,12 @@ export default function FunctionalBlockDetail({ block, nodes, drillInterfaces, p
       <button className="drill-back" onClick={() => { rememberView(); onBack() }} title={current.parentId ? `返回 ${nodeMap.get(current.parentId)?.displayName ?? '上一级'}` : '返回 L1 Physical Architecture'}>← {current.parentId ? levelLabel(nodeMap.get(current.parentId)?.architectureLevel ?? 'functional') : 'L1'} · {current.parentId ? (nodeMap.get(current.parentId)?.displayName ?? '上一级') : 'LPU'}</button>
       <nav className="drill-breadcrumbs"><button onClick={onBack}>LPU</button>{breadcrumbs.map((item) => <button key={item.id} className={item.id === current.id ? 'active' : ''} onClick={() => navigate(item.id)}><b>›</b>{item.displayName}</button>)}</nav>
       <div className="drill-current-title"><span>{levelLabel(current.architectureLevel)}</span><strong>{current.displayName}</strong><i className={`evidence-dot status-${current.confidenceStatus}`} /></div>
+      {onOpenRtl && <button className="drill-isa-link" title={fuDefinition?.file ?? '打开当前扫描的实例模板'} onClick={onOpenRtl}>RTL 实例 ↗</button>}
       {(['mem', 'mxm', 'vxm', 'sxm'] as string[]).includes(block.kind) && <button className="drill-isa-link" onClick={onOpenIsa}>ISA 字段 →</button>}
-      <div className="drill-zoom" aria-label="画布缩放"><button onClick={() => flowRef.current?.zoomOut()} title="Zoom Out">−</button><span>{Math.round(zoom * 100)}%</span><button onClick={() => flowRef.current?.zoomIn()} title="Zoom In">＋</button><button onClick={() => flowRef.current?.fitView(current.layout === 'qctl-overview' ? { padding: .08, maxZoom: 1.05 } : { padding: .22, maxZoom: .92 })} title="Fit current topology">FIT</button><button onClick={toggleFullscreen} title="全屏架构画布">{fullscreen ? 'EXIT' : '⛶'}</button></div>
+      <div className="drill-zoom" aria-label="画布缩放"><button onClick={() => changeZoom(-1)} title="Zoom Out">−</button><span>{Math.round((useDomZoom ? detailScale : zoom) * 100)}%</span><button onClick={() => changeZoom(1)} title="Zoom In">＋</button><button onClick={() => changeZoom(0)} title="Fit current topology">FIT</button><button onClick={toggleFullscreen} title="全屏架构画布">{fullscreen ? 'EXIT' : '⛶'}</button></div>
     </div>
 
-    <div className={`connectivity-canvas-shell ${block.kind === 'mem' || block.kind === 'mxm' || block.kind === 'sxm' || block.kind === 'vxm' ? 'custom-explorer-scroll' : 'react-flow-explorer'}`}>
+    <div className={`connectivity-canvas-shell ${block.kind === 'mem' || block.kind === 'mxm' || block.kind === 'sxm' || block.kind === 'vxm' ? 'custom-explorer-scroll' : 'react-flow-explorer'}`} style={useDomZoom ? {overflow:"auto","--detail-scale":detailScale} as React.CSSProperties : undefined}>
       {!current.parentId && (block.kind === 'mem' || block.kind === 'sxm' || block.kind === 'vxm') && <FuArchitectureOverview
         key={`${block.kind}:${block.regionId}`}
         kind={block.kind}
@@ -137,7 +151,8 @@ export default function FunctionalBlockDetail({ block, nodes, drillInterfaces, p
         nodes={nodeMap}
         onNavigate={navigate}
         onSelectNode={onSelectNode}
-        onReady={async (instance) => { flowRef.current = instance; const saved = viewState.get(currentNodeId); if (saved) await instance.setViewport(saved); else await instance.fitView({ padding: .12, maxZoom: 1 }); setZoom(instance.getZoom()) }}
+        savedViewport={viewState.get(currentNodeId)}
+        onReady={instance => { flowRef.current = instance; setZoom(instance.getZoom()) }}
         onViewportChange={(viewport) => { viewState.set(currentNodeId, viewport); setZoom(viewport.zoom) }}
       />}
       {block.kind === 'mem' ? <MemFunctionalExplorer
@@ -156,7 +171,7 @@ export default function FunctionalBlockDetail({ block, nodes, drillInterfaces, p
         block={block}
         current={current}
         onSelectNode={onSelectNode}
-      /> : block.kind === 'vxm' ? <VxmFunctionalExplorer
+      /> : block.kind === 'vxm' ? <VxmFunctionalExplorer definition={fuDefinition}
         block={block}
         current={current}
         nodes={nodeMap}

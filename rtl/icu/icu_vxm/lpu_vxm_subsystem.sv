@@ -1,6 +1,6 @@
 // Central VXM: eight sequential iMEM queues feeding one resident execution Slice.
 module lpu_vxm_subsystem #(
-	parameter integer IMEM_DEPTH = 256,
+	parameter integer TILES=4, IMEM_DEPTH = 256,
 	parameter integer CONFIG_FIFO_DEPTH = 3
 ) (
 	input logic clk_i,
@@ -8,7 +8,9 @@ module lpu_vxm_subsystem #(
 	input logic program_reset_i,
 	input logic run_i,
 	input logic [31:0] schedule_cycle_i,
-	input logic program_valid_i,
+	input logic compat_issue_i,input logic [1:0] compat_op_i,input logic [89:0] compat_word_i,
+    output wire busy_o,
+    input logic program_valid_i,
 	output logic program_ready_o,
 	input logic [lpu_program_load_pkg::PROGRAM_LOAD_CONTROL_WIDTH-1:0] program_control_i,
 	input logic [lpu_program_load_pkg::PROGRAM_DESTINATION_WIDTH-1:0] program_destination_i,
@@ -20,12 +22,12 @@ module lpu_vxm_subsystem #(
 	output logic frontend_ready_o,
 	output logic frontend_idle_o,
 	output logic done_o,
-	input logic [2*4*32-1:0] west_from_mem_valid_i,
-	input logic [2*4*32*64-1:0] west_from_mem_data_i,
-	input logic [2*4*32-1:0] external_east_valid_i,
-	input logic [2*4*32*64-1:0] external_east_data_i,
-	output logic [2*4*32-1:0] east_to_mem_valid_o,
-	output logic [2*4*32*64-1:0] east_to_mem_data_o,
+	input logic [2*TILES*32-1:0] west_from_mem_valid_i,
+	input logic [2*TILES*32*64-1:0] west_from_mem_data_i,
+	input logic [2*TILES*32-1:0] external_east_valid_i,
+	input logic [2*TILES*32*64-1:0] external_east_data_i,
+	output logic [2*TILES*32-1:0] east_to_mem_valid_o,
+	output logic [2*TILES*32*64-1:0] east_to_mem_data_o,
 	output logic fault_o,
 	output logic conflict_o
 );
@@ -34,12 +36,14 @@ module lpu_vxm_subsystem #(
 	logic [7:0] configured, queue_ready, queue_idle, queue_fault;
 	logic [7:0] load_ready, prime_ready, dispatch_valid, dispatch_ready;
 	logic [7:0] config_valid, config_pop;
-	logic [95:0] dispatch_word[8], config_word[8];
+	logic [90:0] dispatch_config[8];
 	logic [31:0] dispatch_cycle[8];
-	logic [6:0] native_local[8];
-	logic [14:0] native_global[8];
-	logic [31:0] native_count[8], native_immediate[8];
-	logic [3:0] native_phase[8];
+	// Packed decoder output buses: every stage is a distinct, visible input to
+	// the shared command mux. Inactive/empty FIFO heads do not contribute phase.
+	logic [7:0][6:0] native_local;
+	logic [7:0][14:0] native_global;
+	logic [7:0][31:0] native_count, native_immediate;
+	logic [7:0][3:0] native_phase;
 	logic [7:0] native_immediate_valid;
 	logic route_legal, route_fault_q, bundle_fault_q;
 	logic [7:0] queue_index;
@@ -50,9 +54,7 @@ module lpu_vxm_subsystem #(
 	logic [31:0] bundle_count;
 	logic [3:0] bundle_phase;
 	logic bundle_valid, bundle_legal, command_ready, command_fire;
-	logic have_reference, have_tail;
-	logic headers_match;
-	integer chain_size;
+
 	logic config_load, config_ready;
 	logic [7:0] config_active;
 	logic [55:0] config_local;
@@ -79,6 +81,7 @@ module lpu_vxm_subsystem #(
 
 	// Every queue owns SRAM, prefetch, NOP cursor and absolute dispatch checks.
 	for(genvar queue = 0; queue < 8; queue++)begin : gen_queue
+		wire [90:0] config_head;assign dispatch_config[queue]=config_head;
 		lpu_vxm_local_imem_frontend #(
 			.QUEUE_ID(queue),
 			.IMEM_DEPTH(IMEM_DEPTH)
@@ -99,7 +102,7 @@ module lpu_vxm_subsystem #(
 			.schedule_cycle_i,
 			.issue_valid_o(dispatch_valid[queue]),
 			.issue_ready_i(dispatch_ready[queue]),
-			.issue_word_o(dispatch_word[queue]),
+			.issue_config_o(config_head),
 			.issue_cycle_o(dispatch_cycle[queue]),
 			.configured_o(configured[queue]),
 			.ready_o(queue_ready[queue]),
@@ -109,91 +112,48 @@ module lpu_vxm_subsystem #(
 
 		// FU configuration buffering precedes execution, with no post-Scheduler
 		// Timed Queue and no combinational issue bypass.
+		// Capture the decoded record at the scheduler handshake. The next raw
+		// head may change as soon as dispatch is accepted.
 		lpu_fifo #(
-			.DATA_WIDTH(96),
+			.DATA_WIDTH(91),
 			.DEPTH(CONFIG_FIFO_DEPTH)
 		) u_config_fifo (
 			.clk_i,
 			.rst_ni(local_rst_n),
 			.enqueue_valid_i(dispatch_valid[queue]),
 			.enqueue_ready_o(dispatch_ready[queue]),
-			.enqueue_data_i(dispatch_word[queue]),
+			.enqueue_data_i(config_head),
 			.dequeue_valid_o(config_valid[queue]),
 			.dequeue_ready_i(config_pop[queue]),
-			.dequeue_data_o(config_word[queue]),
+			.dequeue_data_o({native_local[queue],native_global[queue],native_count[queue],native_phase[queue],native_immediate_valid[queue],native_immediate[queue]}),
 			.level_o()
 		);
-
-		lpu_vxm_sequential_decoder #(
-			.QUEUE_ID(queue)
-		) u_adapter (
-			.word_i(config_word[queue]),
-			.legal_o(),
-			.supported_o(),
-			.nop_o(),
-			.nop_cycles_o(),
-			.local_o(native_local[queue]),
-			.global_o(native_global[queue]),
-			.repeat_count_o(native_count[queue]),
-			.repeat_phase_o(native_phase[queue]),
-			.immediate_valid_o(native_immediate_valid[queue]),
-			.immediate_o(native_immediate[queue])
-		);
 	end
 
-	// ConfigLocal[q]/ConfigImmediate[q] view the flattened bundle vectors.
-	// Queues dispatch independently. The scalar native ABI requires complete
-	// chains, uniform Global/repeat count and matching tail phase flags.
-	always_comb begin
-		bundle_local = '0;
-		bundle_immediate = '0;
-		bundle_global = '0;
-		bundle_count = '0;
-		bundle_valid = (configured != 0) && ((config_valid & configured) == configured);
-		have_reference = 1'b0;
-		headers_match = 1'b1;
-		for(integer queue = 0; queue < 8; queue++)begin
-			if(configured[queue] && config_valid[queue])begin
-				bundle_local[queue*7+:7] = native_local[queue];
-				bundle_immediate[queue*32+:32] = native_immediate[queue];
-				if(!have_reference)begin
-					bundle_global = native_global[queue];
-					bundle_count = native_count[queue];
-					have_reference = 1'b1;
-				end
-				else if(native_global[queue] != bundle_global || native_count[queue] != bundle_count)begin
-					headers_match = 1'b0;
-				end
-			end
-		end
-	end
-
-	// Reject incomplete chains and incompatible shared phase flags before any
-	// native configuration is committed. No consumed Local is silently reused.
-	always_comb begin
-		bundle_legal = headers_match;
-		bundle_phase = '0;
-		have_tail = 1'b0;
-		chain_size = (bundle_global[13:12] == 0) ? 2 : ((bundle_global[13:12] == 1) ? 4 : 8);
-		for(integer queue = 0; queue < 8; queue++)begin
-			if(configured[queue])begin
-				for(integer member = 0; member < 8; member++)begin
-					if(member / chain_size == queue / chain_size && !configured[member])begin
-						bundle_legal = 1'b0;
-					end
-				end
-				if(queue % chain_size == chain_size-1)begin
-					if(!have_tail)begin
-						bundle_phase = native_phase[queue];
-						have_tail = 1'b1;
-					end
-					else if(native_phase[queue] != bundle_phase)begin
-						bundle_legal = 1'b0;
-					end
-				end
-			end
-		end
-	end
+    // One constant-index bank per queue. Select only valid FIFO heads. Header and
+    // tail muxes are separate from legality reduction; an empty FIFO may drive X.
+    wire [7:0] heads = configured & config_valid;
+    wire [14:0] ref_global[9];wire [31:0] ref_count[9];wire [3:0] ref_phase[9];
+    wire [7:0] tail_head, incompatible;
+    assign ref_global[8]='0;assign ref_count[8]='0;assign ref_phase[8]='0;
+    assign bundle_global=ref_global[0];assign bundle_count=ref_count[0];assign bundle_phase=ref_phase[0];
+    assign bundle_valid=(configured!=0) && (heads==configured);
+    assign bundle_legal=!(|incompatible);
+    for(genvar q=0;q<8;q++)begin:g_command_bank
+      wire pair_mode=bundle_global[13:12]==0;
+      wire quad_mode=bundle_global[13:12]==1;
+      localparam logic [7:0] PAIR=8'h03<<(2*(q/2)), QUAD=8'h0f<<(4*(q/4));
+      wire [7:0] group_mask=pair_mode?PAIR:quad_mode?QUAD:8'hff;
+      assign ref_global[q]=heads[q]?native_global[q]:ref_global[q+1];
+      assign ref_count[q]=heads[q]?native_count[q]:ref_count[q+1];
+      assign tail_head[q]=heads[q] && (pair_mode?(q%2==1):quad_mode?(q%4==3):(q==7));
+      assign ref_phase[q]=tail_head[q]?native_phase[q]:ref_phase[q+1];
+      assign bundle_local[q*7+:7]=heads[q]?native_local[q]:7'b0;
+      assign bundle_immediate[q*32+:32]=heads[q]?native_immediate[q]:32'b0;
+      assign incompatible[q]=(configured[q] && (configured & group_mask)!=group_mask) ||
+        (heads[q] && (native_count[q]!=bundle_count || native_global[q]!=bundle_global)) ||
+        (tail_head[q] && native_phase[q]!=bundle_phase);
+    end
 
 	lpu_vxm_instruction_controller #(
 		.REPEAT_COUNT_WIDTH(32),
@@ -228,31 +188,32 @@ module lpu_vxm_subsystem #(
 
 	// Only the controller creates Execute; a configuration load has no implicit
 	// execution side effect. All four rows must drain before command retirement.
-	lpu_vxm_slice u_execution (
+	assign busy_o=controller_busy || !execution_idle || (|config_valid);
+    lpu_vxm_slice #(.TILES(TILES)) u_execution (
 		.clk_i,
 		.rst_ni(local_rst_n),
 		.run_i(run_i && !fault_o),
-		.local_issue_valid_i(config_active),
-		.local_issue_instruction_i(config_local),
-		.global_issue_valid_i(config_load && config_ready),
-		.global_issue_instruction_i(config_global),
-		.config_ready_o(config_ready),
-		.execute_valid_i(execute_valid && run_i && !fault_o),
-		.execute_ready_o(execute_ready),
-		.repeat_control_i(repeat_phase),
-		.immediate_valid_i(command_immediate_valid_q),
-		.immediate_data_i(command_immediate_q),
-		.idle_o(execution_idle),
-		.lut_config_valid_i(1'b0),
-		.lut_config_bank_i('0),
-		.lut_config_input_min_i('0),
-		.lut_config_segment_width_i('0),
-		.lut_write_valid_i(1'b0),
-		.lut_write_bank_i('0),
-		.lut_write_address_i('0),
-		.lut_write_k_i('0),
-		.lut_write_b_i('0),
-		.lut_write_log_i('0),
+		.local_issue_valid_i((|configured)?({8{config_load && config_ready}} & config_active):({8{compat_issue_i && compat_op_i==0}} & compat_word_i[7:0])),
+		.local_issue_instruction_i((|configured)?config_local:compat_word_i[63:8]),
+		.global_issue_valid_i((|configured)?(config_load && config_ready):(compat_issue_i && compat_op_i==0 && compat_word_i[64])),
+		.global_issue_instruction_i((|configured)?config_global:compat_word_i[79:65]),
+		.sequential_i(|configured),.seq_config_ready_o(config_ready),
+		.seq_execute_i(execute_valid && run_i && !fault_o),
+		.seq_execute_ready_o(execute_ready),
+		.seq_phase_i(repeat_phase),
+		.seq_immediate_valid_i(command_immediate_valid_q),
+		.seq_immediate_i(command_immediate_q),
+		.seq_idle_o(execution_idle),
+		.lut_config_valid_i(compat_issue_i && compat_op_i==1),
+		.lut_config_bank_i(compat_word_i[1:0]),
+		.lut_config_input_min_i(compat_word_i[17:2]),
+		.lut_config_segment_width_i(compat_word_i[33:18]),
+		.lut_write_valid_i(compat_issue_i && compat_op_i==2),
+		.lut_write_bank_i(compat_word_i[1:0]),
+		.lut_write_address_i(compat_word_i[7:2]),
+		.lut_write_k_i(compat_word_i[23:8]),
+		.lut_write_b_i(compat_word_i[39:24]),
+		.lut_write_log_i(compat_word_i[89:40]),
 		.west_from_mem_valid_i,
 		.west_from_mem_data_i,
 		.external_east_valid_i,

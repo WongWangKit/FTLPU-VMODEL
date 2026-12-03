@@ -6,6 +6,7 @@
 // owns all stream state; MEM only observes current boundary state and produces
 // consume/inject candidates.  MEM uses two independent local candidate slots (Q06=A).
 module lpu_mem_srf_integration #(
+  parameter bit HAS_FU_RETURN = 0, HAS_WRITETAP = 0,
   parameter integer MEM_SLICES           = 52,
   parameter integer MEM_SLICES_PER_GROUP = 4,
   parameter integer MEM_DEPTH_ROWS       = 32768,
@@ -26,9 +27,20 @@ module lpu_mem_srf_integration #(
   input  logic clk_i,
   input  logic rst_ni,
 
+  input wire [T*32-1:0] wt_valid_i,
+  input wire [T*2048-1:0] wt_data_i,
+  input wire [4*T-1:0] wt_target_i,
+  output wire [32*T-1:0] wt_sample_valid_o,
+  output wire [3:0] wt_busy_o,wt_fault_o,
+
   // Native MEM command issue interface: one 32-bit command per {slice,bank}.
   input  logic [F*2-1:0]    bank_issue_valid_i,
   input  logic [F*2*32-1:0] bank_issue_i,
+
+  // SXM has already registered the reverse hop from the MXM edge. Insert at
+  // the outermost MEM boundary, not the input of the entire SR fabric.
+  input wire [T*STREAMS-1:0] fu_return_valid_i,
+  input wire [T*STREAMS*SEGMENT_BITS-1:0] fu_return_data_i,
 
   // External SRF hemisphere boundaries.  Direction 0 is East and direction 1
   // is West.  Each valid bit describes one complete 64-bit segment.
@@ -45,6 +57,7 @@ module lpu_mem_srf_integration #(
     state_data_o,
   output logic [(F/G+1)*(2*STREAMS*T)-1:0]
     mem_boundary_consume_o,
+  output logic [F*2*T-1:0] normal_write_committed_o,
   output logic [F*2*T-1:0] mem_producer_valid_o,
   output logic [F*2*T*SEGMENT_BITS-1:0] mem_producer_data_o,
   output logic [F*2*T-1:0] mem_producer_direction_o,
@@ -83,6 +96,19 @@ module lpu_mem_srf_integration #(
   logic [SRF_INJECT_CELLS-1:0] srf_inject_valid;
   logic [SRF_INJECT_CELLS*SEGMENT_BITS-1:0] srf_inject_data;
   logic [SRF_CONSUME_CELLS-1:0] srf_consume;
+
+  for(genvar g=0;g<4;g++)begin:g_wt_group
+    if(HAS_WRITETAP && g<MEM_GROUPS)begin
+      assign wt_busy_o[g]=mem_group_busy[MEM_GROUPS-1-g];
+      assign wt_fault_o[g]=mem_group_fault_valid[MEM_GROUPS-1-g];
+      for(genvar b=0;b<8;b++)for(genvar t=0;t<T;t++)
+        assign wt_sample_valid_o[(8*g+b)*T+t]=state_valid_o[((COLUMNS+MEM_GROUPS-g)*T+t)*32+8*g+b];
+    end else begin
+      assign wt_busy_o[g]=0;
+      assign wt_fault_o[g]=0;
+      assign wt_sample_valid_o[g*8*T+:8*T]='0;
+    end
+  end
 
   integer boundary;
   integer direction;
@@ -129,6 +155,24 @@ module lpu_mem_srf_integration #(
               mem_boundary_consume_o[mem_cell];
           end
         end
+      end
+    end
+
+    if(HAS_FU_RETURN)for(integer tile=0;tile<T;tile++)for(integer s=0;s<STREAMS;s++)begin
+      // A West MEM producer always injects at the *left* side of its group:
+      // none owns the west slot at MEM_GROUPS (right edge of the last group).
+      srf_slot_cell=(((COLUMNS+MEM_GROUPS)*T+tile)*LOCAL_PRODUCERS)*STREAMS+s;
+      srf_inject_valid[srf_slot_cell]=fu_return_valid_i[tile*STREAMS+s];
+      srf_inject_data[srf_slot_cell*SEGMENT_BITS+:SEGMENT_BITS]=fu_return_data_i[(tile*STREAMS+s)*SEGMENT_BITS+:SEGMENT_BITS];
+    end
+
+    if(HAS_WRITETAP)for(integer t=0;t<T;t++)for(integer b=0;b<32;b++)begin
+      srf_slot_cell=(((COLUMNS+MEM_GROUPS+1)*T+t)*LOCAL_PRODUCERS)*STREAMS+b;
+      srf_inject_valid[srf_slot_cell]=wt_valid_i[t*32+b];
+      srf_inject_data[srf_slot_cell*SEGMENT_BITS+:SEGMENT_BITS]=wt_data_i[(t*32+b)*SEGMENT_BITS+:SEGMENT_BITS];
+      if(b/8<MEM_GROUPS)begin
+        srf_slot_cell=(((COLUMNS+MEM_GROUPS-b/8)*T+t)*LOCAL_CONSUMERS+1)*STREAMS+b;
+        srf_consume[srf_slot_cell]=wt_target_i[(b/8)*T+t] && wt_sample_valid_o[b*T+t];
       end
     end
 
@@ -200,6 +244,7 @@ module lpu_mem_srf_integration #(
     .boundary_state_data_i(mem_boundary_state_data),
     .external_producer_collision_i(unused_external_collision),
     .boundary_consume_o(mem_boundary_consume_o),
+    .normal_write_committed_o,
     .producer_valid_o(mem_producer_valid_o),
     .producer_data_o(mem_producer_data_o),
     .producer_stream_dir_o(mem_producer_direction_o),
@@ -224,7 +269,7 @@ module lpu_mem_srf_integration #(
     if ((F % G) != 0 ||
         MEM_BOUNDARIES > 14 || COLUMNS != 16 || (T != 2 && T != 4 && T != 8) ||
         STREAMS != 32 || SEGMENT_BITS != 64 || LOCAL_PRODUCERS < 2 ||
-        LOCAL_CONSUMERS < 1) begin
+        LOCAL_CONSUMERS < (HAS_WRITETAP?2:1)) begin
       $fatal(1, "lpu_mem_srf_integration parameter contract violation");
     end
   end

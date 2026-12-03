@@ -39,6 +39,7 @@ module mem_slice #(
     output wire [P_BANKS*P_TILE_ROWS-1:0] sr_inject_stream_dir_o,
     output wire [P_BANKS*P_TILE_ROWS*5-1:0] sr_inject_stream_idx_o,
 
+    output wire [P_BANKS*P_TILE_ROWS-1:0] normal_write_committed_o,
     output reg  [P_BANKS-1:0]           mem_fault_valid_o,
     output reg  [P_BANKS*P_SLICE_FAULT_CODE_BITS-1:0] mem_fault_code_o,
     output reg  [P_BANKS-1:0]           mem_fault_bank_id_o,
@@ -73,6 +74,9 @@ module mem_slice #(
     wire [P_BANKS*P_TILE_ROWS*P_SEGMENT_BITS-1:0] selected_stream_data;
 
     wire [P_BANKS*P_TILE_ROWS-1:0]    bank_stream_consume;
+    // Per-leaf registered acknowledgement of a successful non-TAP Write.
+    // Unlike sr_consume_o this still identifies the physical writing bank.
+    assign normal_write_committed_o = bank_stream_consume;
     wire [P_BANKS*P_TILE_ROWS-1:0]    bank_read_valid;
     wire [P_BANKS*P_TILE_ROWS*P_SEGMENT_BITS-1:0] bank_read_data;
     wire [P_BANKS*P_TILE_ROWS-1:0]    bank_read_stream_dir;
@@ -107,14 +111,15 @@ module mem_slice #(
             assign issue_command = bank_issue_i[bank*32 +: 32];
             assign issue_opcode = issue_command[2:0];
             assign supported_opcode = (issue_opcode == 3'b000) ||
-                                      (issue_opcode == 3'b001);
+                                      (issue_opcode == 3'b001) ||
+                                      (issue_opcode == 3'd5) || (issue_opcode == 3'd6);
             assign read_preserve_illegal =
-                (issue_opcode == 3'b000) && issue_command[31];
+                (issue_opcode != 3'd1) && issue_command[31];
             assign issue_legal[bank] = supported_opcode &&
                                        !read_preserve_illegal &&
                                        (issue_command[14:9] == 6'b0) &&
-                                       (issue_command[29:15] < P_MEM_BANK_DEPTH_ROWS) &&
-                                       (issue_command[29:15] < P_MEM_ACTIVE_ROWS);
+                                       ({17'b0, issue_command[29:15]} < P_MEM_BANK_DEPTH_ROWS) &&
+                                       ({17'b0, issue_command[29:15]} < P_MEM_ACTIVE_ROWS);
             assign issue_fault[bank] = bank_issue_valid_i[bank] &&
                                        !issue_legal[bank];
 
@@ -174,9 +179,10 @@ module mem_slice #(
                  select_tile = select_tile + 1) begin : gen_select_tile
                 localparam ENTRY = select_bank*P_TILE_ROWS + select_tile;
                 wire [$clog2(P_SR_CELLS)-1:0] sr_cell_index;
-                assign sr_cell_index =
-                    (current_cmd_stream_dir[ENTRY]*P_STREAMS_PER_DIRECTION +
-                     current_cmd_stream_idx[ENTRY*5 +: 5])*P_TILE_ROWS + select_tile;
+                // T is a power of two (2/4/8), with 32 streams per direction.
+                assign sr_cell_index = {current_cmd_stream_dir[ENTRY],
+                                        current_cmd_stream_idx[ENTRY*5 +: 5],
+                                        P_TILE_ID_BITS'(select_tile)};
                 assign selected_stream_valid[ENTRY] =
                     sr_state_valid_i[sr_cell_index];
                 assign selected_stream_data[ENTRY*P_SEGMENT_BITS +: P_SEGMENT_BITS] =
@@ -225,6 +231,8 @@ module mem_slice #(
     integer consume_index;
     always @* begin
         sr_consume_o = {P_BANKS*P_SR_CELLS{1'b0}};
+        consume_entry = 0;
+        consume_index = 0;
         if (rst_ni) begin
             for (consume_bank = 0; consume_bank < P_BANKS;
                  consume_bank = consume_bank + 1) begin
@@ -239,8 +247,8 @@ module mem_slice #(
                     if (current_cmd_valid[consume_entry] &&
                         (current_cmd_opcode[consume_entry*3 +: 3] == 3'b001) &&
                         !current_cmd_preserve[consume_entry] &&
-                        (current_cmd_row[consume_entry*15 +: 15] < P_MEM_BANK_DEPTH_ROWS) &&
-                        (current_cmd_row[consume_entry*15 +: 15] < P_MEM_ACTIVE_ROWS) &&
+                        ({17'b0, current_cmd_row[consume_entry*15 +: 15]} < P_MEM_BANK_DEPTH_ROWS) &&
+                        ({17'b0, current_cmd_row[consume_entry*15 +: 15]} < P_MEM_ACTIVE_ROWS) &&
                         selected_stream_valid[consume_entry]) begin
                         sr_consume_o[consume_index] = 1'b1;
                     end
@@ -286,7 +294,7 @@ module mem_slice #(
                                      P_SLICE_FAULT_CODE_BITS] =
                         SLICE_FAULT_COLLISION;
                     mem_fault_tile_valid_o[fault_bank] = 1'b1;
-                    mem_fault_tile_id_o[fault_bank*P_TILE_ID_BITS +: P_TILE_ID_BITS] = fault_tile;
+                    mem_fault_tile_id_o[fault_bank*P_TILE_ID_BITS +: P_TILE_ID_BITS] = P_TILE_ID_BITS'(fault_tile);
                     mem_fault_row_o[fault_bank*15 +: 15] =
                         response_row_q[fault_entry*15 +: 15];
                 end
@@ -301,7 +309,7 @@ module mem_slice #(
                     mem_fault_code_o[fault_bank*P_SLICE_FAULT_CODE_BITS +:
                                      P_SLICE_FAULT_CODE_BITS] = SLICE_FAULT_LEAF;
                     mem_fault_tile_valid_o[fault_bank] = 1'b1;
-                    mem_fault_tile_id_o[fault_bank*P_TILE_ID_BITS +: P_TILE_ID_BITS] = fault_tile;
+                    mem_fault_tile_id_o[fault_bank*P_TILE_ID_BITS +: P_TILE_ID_BITS] = P_TILE_ID_BITS'(fault_tile);
                     mem_fault_row_o[fault_bank*15 +: 15] =
                         response_row_q[fault_entry*15 +: 15];
                 end

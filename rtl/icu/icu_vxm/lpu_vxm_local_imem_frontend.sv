@@ -19,7 +19,7 @@ module lpu_vxm_local_imem_frontend #(
 	input logic [31:0] schedule_cycle_i,
 	output logic issue_valid_o,
 	input logic issue_ready_i,
-	output logic [95:0] issue_word_o,
+	output logic [90:0] issue_config_o,
 	output logic [31:0] issue_cycle_o,
 	output logic configured_o,
 	output logic ready_o,
@@ -43,7 +43,10 @@ module lpu_vxm_local_imem_frontend #(
 	logic legal, supported, nop;
 	logic [29:0] nop_cycles;
 	logic context_ready, context_valid;
-	logic [127:0] context_data;
+	logic [122:0] context_data;
+    wire [6:0] decoded_local;wire [14:0] decoded_global;wire [31:0] decoded_count,decoded_imm;
+    wire [3:0] decoded_phase;wire decoded_iv;
+    wire [90:0] decoded={decoded_local,decoded_global,decoded_count,decoded_phase,decoded_iv,decoded_imm};
 	logic load_fire, prime_fire, load_bad, prime_bad, decode_fire;
 	logic protocol_fault_q;
 
@@ -62,7 +65,7 @@ module lpu_vxm_local_imem_frontend #(
 	assign next_cursor = {1'b0, cursor_q} + (nop ? {3'b0, nop_cycles} : 33'd1);
 	assign word_ready = !fault_o && (nop || context_ready);
 	assign decode_fire = word_valid && word_ready;
-	assign {issue_cycle_o, issue_word_o} = context_data;
+	assign {issue_cycle_o, issue_config_o} = context_data;
 	assign issue_valid_o = context_valid && run_i && !fault_o && (issue_cycle_o == schedule_cycle_i);
 
 	// Reuse the proven MEM two-cycle SRAM response/credit and Fetch mechanisms.
@@ -143,25 +146,25 @@ module lpu_vxm_local_imem_frontend #(
 		.supported_o(supported),
 		.nop_o(nop),
 		.nop_cycles_o(nop_cycles),
-		.local_o(),
-		.global_o(),
-		.repeat_count_o(),
-		.repeat_phase_o(),
-		.immediate_valid_o(),
-		.immediate_o()
+		.local_o(decoded_local),
+		.global_o(decoded_global),
+		.repeat_count_o(decoded_count),
+		.repeat_phase_o(decoded_phase),
+		.immediate_valid_o(decoded_iv),
+		.immediate_o(decoded_imm)
 	);
 
-	// A sequential Context is one unchanged configuration plus its dispatch
+	// A sequential Context is one validated native configuration plus its dispatch
 	// cycle. NOP advances this queue's cursor; repeat is owned by the FU.
 	lpu_fifo #(
-		.DATA_WIDTH(128),
+		.DATA_WIDTH(123),
 		.DEPTH(CONTEXT_DEPTH)
 	) u_context_fifo (
 		.clk_i,
 		.rst_ni,
 		.enqueue_valid_i(word_valid && !nop && legal && supported && !fault_o),
 		.enqueue_ready_o(context_ready),
-		.enqueue_data_i({cursor_q, word_data}),
+		.enqueue_data_i({cursor_q, decoded}),
 		.dequeue_valid_o(context_valid),
 		.dequeue_ready_i(issue_valid_o && issue_ready_i),
 		.dequeue_data_o(context_data),

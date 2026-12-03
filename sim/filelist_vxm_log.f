@@ -47,6 +47,8 @@ rtl/mxm/lpu_mxm_accumulator_sram.sv
 rtl/mxm/lpu_mxm_shared_accumulator.sv
 rtl/mxm/lpu_mxm_accumulator.sv
 rtl/mxm/lpu_mxm_block_accumulator.sv
+rtl/mxm/lpu_mxm_vector_acc_bank.sv
+rtl/mxm/lpu_mxm_vector_array.sv
 rtl/mxm/lpu_mxm_slice.sv
 rtl/sxm/lpu_sxm_control.sv
 rtl/sxm/lpu_sxm_slice.sv
@@ -79,6 +81,14 @@ rtl/vxm/lpu_vxm_execution_stage.sv
 rtl/vxm/lpu_vxm_tile_execution.sv
 rtl/vxm/lpu_vxm_stream_bridge.sv
 rtl/vxm/lpu_vxm_slice.sv
+rtl/c2c_native/c2c_rx_ready_fifo.sv
+rtl/integration/lpu_peer_native_port.sv
+rtl/integration/lpu_peer_program.sv
+rtl/dma_native/lpu_transport_context_admission.sv
+rtl/dma_native/lpu_transport_wave_arbiter.sv
+rtl/dma_native/lpu_transport_native_router.sv
+rtl/integration/lpu_transport_control.sv
+rtl/integration/lpu_peer_subsystem.sv
 rtl/lpu_top.sv
 sim/tb/vxm/lpu_vxm_log_reference_pkg.sv
 sim/tb/vxm/lpu_vxm_log_tb.sv

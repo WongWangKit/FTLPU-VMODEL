@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import AnimationControls, { useAnimationClock } from './AnimationControls'
-import type { ArchitectureDrillNode, PhysicalFunctionalBlock } from '../types'
+import type { ArchitectureDrillNode, ModuleDefinition, PhysicalFunctionalBlock } from '../types'
 
 interface Props {
+  definition?: ModuleDefinition
   block: PhysicalFunctionalBlock
   current: ArchitectureDrillNode
   nodes: Map<string, ArchitectureDrillNode>
@@ -88,7 +89,7 @@ function OverviewView({ open }: { open: (suffix: string) => void }) {
   </section>
 }
 
-function ControlView() {
+function ControlView({controller}:{controller:string}) {
   const clock = useAnimationClock(5)
   const tile = Math.min(clock.step, 3)
   const phase = clock.step <= 3 ? `T+${clock.step} · Tile ${tile} captures configuration` : clock.step === 4 ? 'Resident configuration · all Tiles loaded' : 'Execute wave · fixed scheduled pulse'
@@ -99,7 +100,7 @@ function ControlView() {
       <div className="vxm-wave-sources">{queueWidths.map((width, queue) => <span key={queue}><b>Q{queue}</b><small>ICU {112 + queue}</small><strong>{width} bit</strong></span>)}<span className="global"><b>GLOBAL</b><small>ICU 120</small><strong>15 bit</strong></span></div>
       <div className="vxm-wave-path"><b className="wave-bus">REGISTERED FOUR-ROW WAVE →</b>{tiles.map((item) => <section key={item} className={`${clock.step === item ? 'active' : ''} ${clock.step > item ? 'resident' : ''}`}><span>T+{item}</span><strong>TILE {item}</strong><small>{clock.step < item ? 'waiting' : clock.step === item ? 'capture local + global' : 'resident configuration'}</small></section>)}<i className={clock.step === 5 ? 'active' : ''}>EXECUTE</i></div>
     </div>
-    <div className="vxm-control-lower"><section><header>Local Queue → Mirrored Physical Stages</header>{queueWidths.map((width, queue) => <span key={queue}><b>Q{queue} · {width}b</b><i>Stage {queue}</i><i>Stage {queue + 8}</i></span>)}</section><section className="vxm-controller-boundary"><header><b>lpu_vxm_instruction_controller</b><em>RTL IMPLEMENTED / INTEGRATION PENDING</em></header><div>{['IDLE', 'LOAD', 'RUN', 'WAIT_DONE'].map((state, index) => <span className={index === Math.min(3, clock.step) ? 'active' : ''} key={state}>{state}{index < 3 && <i>→</i>}</span>)}</div><p>Repeat / Interval Controller 单独实现，但 `lpu_vxm_slice` 当前没有实例化它，不能把这条状态机画入活动主控制路径。</p></section></div>
+    <div className="vxm-control-lower"><section><header>Local Queue → Mirrored Physical Stages</header>{queueWidths.map((width, queue) => <span key={queue}><b>Q{queue} · {width}b</b><i>Stage {queue}</i><i>Stage {queue + 8}</i></span>)}</section><section className="vxm-controller-boundary"><header><b>lpu_vxm_instruction_controller</b><em>{controller}</em></header><div>{['IDLE', 'LOAD', 'RUN', 'WAIT_DONE'].map((state, index) => <span className={index === Math.min(3, clock.step) ? 'active' : ''} key={state}>{state}{index < 3 && <i>→</i>}</span>)}</div><p>此图显示 Repeat / Interval 状态机。是否由当前包装实例化见上方扫描结果；实例存在不代表每拍都在发射。</p></section></div>
     <aside className="vxm-warning"><b>Fixed schedule contract</b><span>配置或 Execute 未在指定周期被接受会触发 Fault；当前 Slice 没有 Local Superlane Instruction FIFO，也没有无限等待式动态反压。</span></aside>
   </section>
 }
@@ -162,7 +163,7 @@ function AluView() {
   </section>
 }
 
-function LutView() {
+function LutView({bindings}:{bindings:string}) {
   const [functionId, setFunctionId] = useState(3)
   const [tile, setTile] = useState(0)
   const [lane, setLane] = useState(0)
@@ -176,7 +177,7 @@ function LutView() {
     <div className="vxm-lut-toolbar"><label>FUNCTION<select name="vxm-lut-function" value={functionId} onChange={(event) => { setFunctionId(Number(event.target.value)); clock.reset() }}>{lutFunctions.map((item) => <option key={item.id} value={item.id}>{item.id} · {item.name}</option>)}</select></label><label>TILE<select name="vxm-lut-tile" value={tile} onChange={(event) => { setTile(Number(event.target.value)); clock.reset() }}>{tiles.map((item) => <option key={item}>{item}</option>)}</select></label><label>LANE<select name="vxm-lut-lane" value={lane} onChange={(event) => { setLane(Number(event.target.value)); clock.reset() }}>{lanes.map((item) => <option key={item}>{item}</option>)}</select></label><label>STAGE<select name="vxm-lut-stage" value={stage} onChange={(event) => { setStage(Number(event.target.value)); clock.reset() }}>{stages.map((item) => <option key={item}>{item}</option>)}</select></label><label>ADDRESS<input name="vxm-lut-address" type="number" min={0} max={63} value={address} onChange={(event) => { setAddress(Math.max(0, Math.min(63, Number(event.target.value)))); clock.reset() }} /></label></div>
     <Controls clock={clock} label={`${phases[clock.step]} · T${tile} F${functionId} L${lane} A${address} · tag S${stage}`} />
     <div className="vxm-lut-content"><div className="vxm-lut-array">{tiles.map((tileId) => <section className={tileId === tile ? 'active' : ''} key={tileId}><header>TILE {tileId} · PRIVATE COPY</header><div>{lanes.flatMap((laneId) => lutFunctions.map((item) => <button key={`${laneId}-${item.id}`} className={tileId === tile && laneId === lane && item.id === functionId ? 'active' : ''} onClick={() => { setTile(tileId); setLane(laneId); setFunctionId(item.id); clock.reset() }} title={`Tile ${tileId} · ${item.name} · Lane ${laneId} · 64×${item.width} bit`}><b>F{item.id}</b><span>L{laneId}</span></button>))}</div></section>)}</div><div className="vxm-lut-inspector"><header><b>FUNCTION {fn.id} · {fn.name}</b><span>{fn.width} bit × 64 entries</span></header><dl><div><dt>ROW FORMAT</dt><dd>{fn.row}</dd></div><div><dt>ALLOWED STAGES</dt><dd>{fn.stages}</dd></div><div><dt>READ ADDRESS</dt><dd>{address} / 63</dd></div><div><dt>RETURN TAG</dt><dd>Physical Stage {stage}</dd></div></dl><div className="vxm-lut-pipeline">{['ALU accept', `F${functionId}/L${lane}`, `addr ${address}`, 'SRAM', `tag S${stage}`, 'Special ALU', 'result'].map((item, index) => <span className={clock.step >= index + 1 ? 'active' : ''} key={item}>{item}{index < 6 && <i>→</i>}</span>)}</div></div></div>
-    <aside className="vxm-boundary-note"><b>Slice Interface Available / Top-level Tie-off</b><span>`lpu_vxm_slice` 提供 LUT config/write 广播接口；当前 `lpu_top.sv` 将 valid tie-off 为 0，不能宣称 Top 已支持外部编程。此处 SRAM 是逻辑单端口存储，不宣称物理 Macro 映射。</span></aside>
+    <aside className="vxm-boundary-note"><b>Slice LUT · 包装实参</b><span>{bindings}。此处 SRAM 是逻辑单端口存储，不宣称物理 Macro 映射。</span></aside>
   </section>
 }
 
@@ -195,7 +196,10 @@ function BridgeView() {
   </section>
 }
 
-export default function VxmFunctionalExplorer({ block, current, nodes, onNavigate, onSelectNode }: Props) {
+export default function VxmFunctionalExplorer({ definition, block, current, nodes, onNavigate, onSelectNode }: Props) {
+  const instance = definition?.instances.find(i => i.moduleName === 'lpu_vxm_slice')
+  const bindings = ['lut_config_valid_i','lut_write_valid_i'].map(port => port+' = '+(instance?.connections.find(c=>c.port===port)?.expression || '未解析')).join('；')
+  const controller = definition?.instances.find(i=>i.moduleName==='lpu_vxm_instruction_controller')?.name ?? '当前包装中未定位'
   const [view, setView] = useState<VxmView>(() => viewForNode(current))
   const selectedTile = useMemo(() => Number(current.id.match(/:tile:(\d+)/)?.[1] ?? 0), [current.id])
   useEffect(() => setView(viewForNode(current)), [current.id, current.nodeType])
@@ -216,13 +220,13 @@ export default function VxmFunctionalExplorer({ block, current, nodes, onNavigat
     <header className="vxm-hero"><div><span>LOCAL RTL · CURRENT WORKSPACE</span><h2>{block.displayName} · Interactive VXM Architecture</h2><p>从一个 Slice 下钻到四个 Superlane、16×8 执行阵列、Lane Chain、Stream 格式、Basic/Special ALU 与私有 LUT。</p></div><div className="vxm-status-stack"><b>RTL STRUCTURE CONFIRMED</b><span>u_vxm_subsystem.u_execution · one Slice</span><i>4 Tile · 32 Lane · 512 positions</i></div></header>
     <nav className="vxm-tabs" aria-label="VXM architecture views">{viewLabels.map(([id, label]) => <button key={id} className={view === id ? 'active' : ''} onClick={() => setView(id)}>{label}</button>)}</nav>
     {view === 'overview' && <OverviewView open={open} />}
-    {view === 'control' && <ControlView />}
+    {view === 'control' && <ControlView controller={controller} />}
     {view === 'tile' && <TileArrayView selectedTile={selectedTile} onTile={openTile} onStage={openStage} />}
     {view === 'lane' && <LaneChainView />}
     {view === 'stream' && <StreamFormatView />}
     {view === 'alu' && <AluView />}
-    {view === 'lut' && <LutView />}
+    {view === 'lut' && <LutView bindings={bindings} />}
     {view === 'bridge' && <BridgeView />}
-    <section className="vxm-evidence-panel"><div><span>ACTIVE IN CURRENT SLICE</span><b>4 Tile Execution · 4 Tile LUT · 8 Local + 1 Global Wave · Stream Bridge · Basic/Special ALU</b></div><div><span>IMPLEMENTED / INTEGRATION PENDING</span><b>lpu_vxm_instruction_controller · Repeat / Interval path</b></div><div><span>INTERFACE / TOP TIE-OFF</span><b>LUT Configuration + Write valid = 0 at lpu_top</b></div><div><span>RESERVED / FAULT</span><b>Reserved format/chain · READ_BITS_8 unsupported by Tile · active_width not interpreted as lane gating</b></div><button onClick={() => onSelectNode(current.id)}>打开当前节点 Inspector</button></section>
+    <section className="vxm-evidence-panel"><div><span>ACTIVE IN CURRENT SLICE</span><b>4 Tile Execution · 4 Tile LUT · 8 Local + 1 Global Wave · Stream Bridge · Basic/Special ALU</b></div><div><span>指令控制器 · 扫描实例</span><b>{controller}</b></div><div><span>LUT 配置 / 写入 · Slice 实参</span><b>{bindings}</b></div><div><span>RESERVED / FAULT</span><b>Reserved format/chain · READ_BITS_8 unsupported by Tile · active_width not interpreted as lane gating</b></div><button onClick={() => onSelectNode(current.id)}>打开当前节点 Inspector</button></section>
   </div>
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Viewport } from '@xyflow/react'
+import DrawioAtlas, { atlasBlocks, isFuPage } from './components/DrawioAtlas'
 import ArchitectureGraph from './components/ArchitectureGraph'
 import BusDetailView from './components/BusDetailView'
 import ConfigurationOverview from './components/ConfigurationOverview'
@@ -36,6 +37,7 @@ type BusDetailTarget = { kind: 'physical' | 'drill'; id: string } | null
 
 interface ExplorerHistoryState {
   __rtlExplorer: true
+  atlasPage?: string | null
   viewMode: ViewMode
   physicalBlockId: string | null
   drillScopeId: string | null
@@ -64,6 +66,7 @@ export default function App() {
   const [scanState, setScanState] = useState<ScanState | null>(null)
   const [error, setError] = useState('')
   const [viewMode, setViewMode] = useState<ViewMode>('physical')
+  const [atlasPage, setAtlasPage] = useState<string | null>(null)
   const [isaInitialFu, setIsaInitialFu] = useState<IsaFu>('MEM')
   const [focusId, setFocusId] = useState<string | null>(null)
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
@@ -93,6 +96,7 @@ export default function App() {
   const [toast, setToast] = useState('')
   const [decoderFocusMode, setDecoderFocusMode] = useState(false)
   const importInput = useRef<HTMLInputElement>(null)
+  const [overviewVisit, setOverviewVisit] = useState(0)
   const drillViewportState = useRef(new Map<string, Viewport>())
   const historyInitialized = useRef(false)
 
@@ -161,6 +165,7 @@ export default function App() {
 
   const restoreNavigationHistory = useCallback((state: ExplorerHistoryState) => {
     if (!state?.__rtlExplorer) return
+    setAtlasPage(state.atlasPage ?? null)
     setViewMode(state.viewMode)
     setSelectedPhysicalBlockId(state.physicalBlockId)
     setDrillScopeId(state.drillScopeId)
@@ -174,8 +179,13 @@ export default function App() {
   useEffect(() => {
     if (!snapshot || historyInitialized.current) return
     historyInitialized.current = true
-    writeNavigationHistory({ __rtlExplorer: true, viewMode: 'physical', physicalBlockId: null, drillScopeId: null, selectedArchitectureNodeId: null, busDetailTarget: null }, 'replace')
-  }, [snapshot, writeNavigationHistory])
+    const initialAtlas = !publicSnapshotMode && snapshot.summary.selectedTop === 'lpu_top' ? 'top' : null
+    const initialView = publicSnapshotMode || initialAtlas ? 'physical' : 'hierarchy'
+    setAtlasPage(initialAtlas)
+    setViewMode(initialView)
+    setLeftSidebarOpen(!publicSnapshotMode)
+    writeNavigationHistory({ __rtlExplorer: true, viewMode: initialView, atlasPage: initialAtlas, physicalBlockId: null, drillScopeId: null, selectedArchitectureNodeId: null, busDetailTarget: null }, 'replace')
+  }, [snapshot, publicSnapshotMode, writeNavigationHistory])
 
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => restoreNavigationHistory(event.state as ExplorerHistoryState)
@@ -232,7 +242,10 @@ export default function App() {
     setSelectedPhysicalBlockId(id); setSelectedPhysicalInterfaceId(null); setSelectedRawConnectionId(null); setSelectedDrillInterfaceId(null); setBusDetailTarget(null)
     if (rootId) { setDrillScopeId(rootId); setSelectedArchitectureNodeId(rootId) }
     if (open) {
-      setViewMode('functional')
+      if (rootId && /:(mem|sxm|vxm)$/.test(id)) {
+        drillViewportState.current.delete(rootId); setOverviewVisit(n => n + 1)
+      }
+      setAtlasPage(null); setViewMode('functional')
       if (historyMode !== 'none') writeNavigationHistory({ __rtlExplorer: true, viewMode: 'functional', physicalBlockId: id, drillScopeId: rootId, selectedArchitectureNodeId: rootId, busDetailTarget: null }, historyMode)
     }
   }, [snapshot, writeNavigationHistory])
@@ -256,7 +269,7 @@ export default function App() {
     }
     if (drillScopeId && selectedArchitectureNodeId) setDrillSelectionByScope((current) => ({ ...current, [drillScopeId]: selectedArchitectureNodeId }))
     const selectedId = drillSelectionByScope[id] ?? id
-    setViewMode('functional'); setDrillScopeId(id); setSelectedArchitectureNodeId(selectedId); setSelectedDrillInterfaceId(null); setSelectedPhysicalInterfaceId(null); setSelectedRawConnectionId(null); setBusDetailTarget(null)
+    setAtlasPage(null); setViewMode('functional'); setDrillScopeId(id); setSelectedArchitectureNodeId(selectedId); setSelectedDrillInterfaceId(null); setSelectedPhysicalInterfaceId(null); setSelectedRawConnectionId(null); setBusDetailTarget(null)
     if (historyMode !== 'none') writeNavigationHistory({ __rtlExplorer: true, viewMode: 'functional', physicalBlockId: drillNodeMap.get(id)?.blockId ?? selectedPhysicalBlockId, drillScopeId: id, selectedArchitectureNodeId: selectedId, busDetailTarget: null }, historyMode)
   }, [drillNodeMap, drillScopeId, selectedArchitectureNodeId, drillSelectionByScope, selectedPhysicalBlockId, writeNavigationHistory])
 
@@ -340,7 +353,7 @@ export default function App() {
   }
   const resetNavigation = (next: Snapshot) => {
     const root = next.architecture.containers.find((node) => !node.parentId)
-    setSelectedNodeId(root?.id ?? null); setFocusId(root?.id ?? null); setSelectedSemanticInterfaceId(null); setSelectedPhysicalBlockId(null); setSelectedPhysicalInterfaceId(null); setDrillScopeId(null); setSelectedArchitectureNodeId(null); setSelectedDrillInterfaceId(null); setDrillSelectionByScope({}); setSelectedRawConnectionId(null); setBusDetailTarget(null); setViewMode('physical')
+    setSelectedNodeId(root?.id ?? null); setFocusId(root?.id ?? null); setSelectedSemanticInterfaceId(null); setSelectedPhysicalBlockId(null); setSelectedPhysicalInterfaceId(null); setDrillScopeId(null); setSelectedArchitectureNodeId(null); setSelectedDrillInterfaceId(null); setDrillSelectionByScope({}); setSelectedRawConnectionId(null); setBusDetailTarget(null); setViewMode('hierarchy')
     setExpanded(new Set(next.hierarchy.nodes.filter((node) => node.depth <= 1).map((node) => node.id)))
   }
   const changeTop = async (top: string) => {
@@ -360,10 +373,16 @@ export default function App() {
     catch (importError) { setError((importError as Error).message) }
   }
   const switchView = (mode: ViewMode) => {
+    const nextAtlas = !publicSnapshotMode && snapshot?.summary.selectedTop === 'lpu_top'
+      ? mode === 'physical' ? 'top' : mode === 'functional' ? 'cluster' : null : null
+    setAtlasPage(nextAtlas)
     let blockId = selectedPhysicalBlockId
     let scopeId = drillScopeId
     let architectureNodeId = selectedArchitectureNodeId
-    if (mode === 'functional' && !selectedPhysicalBlockId) {
+    if (nextAtlas === 'cluster') {
+      blockId = scopeId = architectureNodeId = null
+      setSelectedPhysicalBlockId(null); setDrillScopeId(null); setSelectedArchitectureNodeId(null)
+    } else if (mode === 'functional' && !selectedPhysicalBlockId) {
       const firstBlock = snapshot?.physicalArchitecture.blocks.find((item) => item.primary)
       if (firstBlock) {
         blockId = firstBlock.id
@@ -373,7 +392,7 @@ export default function App() {
       }
     }
     setBusDetailTarget(null); setDecoderFocusMode(false); setViewMode(mode)
-    writeNavigationHistory({ __rtlExplorer: true, viewMode: mode, physicalBlockId: blockId, drillScopeId: scopeId, selectedArchitectureNodeId: architectureNodeId, busDetailTarget: null })
+    writeNavigationHistory({ __rtlExplorer: true, viewMode: mode, atlasPage: nextAtlas, physicalBlockId: blockId, drillScopeId: scopeId, selectedArchitectureNodeId: architectureNodeId, busDetailTarget: null })
   }
 
   if (error && !snapshot) return <main className="fatal-screen"><div><span>RTL EXPLORER</span><h1>无法载入架构数据</h1><p>{error}</p><button onClick={() => window.location.reload()}>重试</button></div></main>
@@ -381,6 +400,35 @@ export default function App() {
 
   const physicalMode = viewMode !== 'hierarchy' && viewMode !== 'configuration' && viewMode !== 'isa'
   const configurationMode = viewMode === 'configuration'
+  const localAtlas = !publicSnapshotMode && snapshot.summary.selectedTop === 'lpu_top' && physicalMode && atlasPage
+  const openAtlas = (key: string) => {
+    if (isFuPage(key)) {
+      if (snapshot.physicalArchitecture.drilldown.rootNodeIdsByBlock[atlasBlocks[key]]) selectPhysicalBlock(atlasBlocks[key])
+      else setToast('当前快照没有该 FU 的下钻节点，请用源码层次核对。')
+      return
+    }
+    const mode = key === 'top' ? 'physical' : 'functional'
+    setAtlasPage(key); setViewMode(mode); setBusDetailTarget(null)
+    const id = atlasBlocks[key] ?? null
+    setSelectedPhysicalBlockId(id)
+    writeNavigationHistory({ __rtlExplorer: true, atlasPage: key, viewMode: mode, physicalBlockId: id, drillScopeId: null, selectedArchitectureNodeId: null, busDetailTarget: null })
+  }
+  const atlasLocate = (module: string) => {
+    const node = snapshot.hierarchy.nodes.find(n => n.moduleName === module)
+    if (node) { switchView('hierarchy'); locateRtlNode(node.id); setLeftSidebarOpen(true) }
+  }
+  const physicalGraph = (cluster = false) => <PhysicalArchitectureGraph fuClusterOnly={cluster} regions={snapshot.physicalArchitecture.regions} blocks={snapshot.physicalArchitecture.blocks} interfaces={snapshot.physicalArchitecture.interfaces} drillNodes={snapshot.physicalArchitecture.drilldown.nodes} drillInterfaces={snapshot.physicalArchitecture.drilldown.interfaces} frontends={snapshot.configurationOverview.frontends} rawConnections={snapshot.architecture.rawConnections} selectedBlockId={selectedPhysicalBlockId} selectedInterfaceId={selectedPhysicalInterfaceId} selectedRawConnectionId={selectedRawConnectionId} planeFilter={cluster ? 'all' : planeFilter} signalQuery={cluster ? '' : signalQuery} connectivityMode={false} onOpenBlock={selectPhysicalBlock} onSelectInterface={id => { if (cluster) setAtlasPage(null); selectPhysicalInterface(id) }} onSelectDrillInterface={id => { if (cluster) setAtlasPage(null); selectDrillInterface(id) }} onFocusModeChange={setDecoderFocusMode} />
+  const fuKind = selectedPhysicalBlock?.kind
+  const fuModules = fuKind === 'mxm' ? ['lpu_mxm_native_stream','lpu_mxm_subsystem'] : [`lpu_${fuKind}_subsystem`]
+  const fuInstance = fuModules.map(m => snapshot.hierarchy.nodes.find(n => n.moduleName === m && n.parentId && nodeMap.get(n.parentId)?.moduleName === 'lpu_fu_subsystem_cluster' && !n.unresolved)).find(Boolean)
+  const fuDefinition = fuInstance?.definitionId ? snapshot.modules.find(m => m.id === fuInstance.definitionId) : undefined
+  const openInteractive = () => {
+    const id = atlasPage ? atlasBlocks[atlasPage] : null
+    setAtlasPage(null)
+    if (id) selectPhysicalBlock(id)
+    else if (atlasPage !== 'top') atlasLocate(({ weights: 'lpu_dma_weight_schedule_port', data: 'lpu_dma_data_channel', transport:'lpu_transport_native_router', peer:'lpu_peer_subsystem', epoch:'lpu_program_epoch_control', cluster:'lpu_fu_subsystem_cluster' } as Record<string,string>)[atlasPage ?? ''] ?? 'lpu_top')
+    else { setViewMode('physical'); writeNavigationHistory({__rtlExplorer:true,viewMode:'physical',physicalBlockId:null,drillScopeId:null,selectedArchitectureNodeId:null,busDetailTarget:null}) }
+  }
   const openIsa = (fu: IsaFu) => { setIsaInitialFu(fu); switchView('isa') }
   const openIsaArchitecture = (fu: IsaFu) => {
     const block = snapshot.physicalArchitecture.blocks.find((item) => item.kind === fu.toLowerCase())
@@ -392,9 +440,9 @@ export default function App() {
   }
   return <div className={`app-shell physical-era font-${fontScale} ${decoderFocusMode ? 'decoder-focus-mode' : ''}`}>
     <header className="topbar"><div className="brand"><div className="brand-mark"><span /><span /><span /></div><div><h1>LPU RTL</h1><p>Architecture Explorer</p></div></div><nav className="view-switcher" aria-label="架构视图">{viewOptions.map((option) => <button key={option.value} className={viewMode === option.value ? 'active' : ''} onClick={() => switchView(option.value)}><span>{option.label}</span><small>{option.hint}</small></button>)}</nav>{!decoderFocusMode && <div className="topbar-actions"><div className="font-scale-control" title="全局字体大小"><button className={fontScale === 'compact' ? 'active' : ''} onClick={() => setFontScale('compact')}>A−</button><button className={fontScale === 'comfortable' ? 'active' : ''} onClick={() => setFontScale('comfortable')}>A</button><button className={fontScale === 'large' ? 'active' : ''} onClick={() => setFontScale('large')}>A＋</button></div><button className="icon-button" onClick={() => setWarningsOpen(true)} title="解析告警"><span>△</span><b>{snapshot.warnings.length}</b></button>{publicSnapshotMode ? <><span className="wip-status">PUBLIC SNAPSHOT</span><a className="quiet-button export-action" href="/data/architecture-snapshot.json" download>导出 Snapshot</a></> : <><button className="quiet-button import-action" onClick={() => importInput.current?.click()}>导入</button><a className="quiet-button export-action" href="/api/export" download>导出 Snapshot</a><button className="primary-button" onClick={() => setSettingsOpen(true)}>重新扫描 RTL</button><input ref={importInput} type="file" accept="application/json,.json" hidden onChange={(event) => event.target.files?.[0] && importSnapshot(event.target.files[0])} /></>}</div>}</header>
-    {!decoderFocusMode && <div className="status-strip"><span><i className="status-dot" /> SOURCE <code>{snapshot.project.projectRoot}</code></span><span>TOP <strong>{snapshot.summary.selectedTop}</strong></span><span className="wip-status" title={snapshot.project.statusNote ?? ''}>WIP RTL SNAPSHOT</span><span>FUNCTIONAL BLOCKS <strong>{snapshot.physicalArchitecture.summary.functionalBlockCount}</strong></span><span>DRILL NODES <strong>{snapshot.physicalArchitecture.drilldown.summary.nodeCount}</strong></span><span>SEMANTIC BUSES <strong>{snapshot.physicalArchitecture.drilldown.summary.interfaceCount}</strong></span><span className="status-time">SCAN {new Date(snapshot.generatedAt).toLocaleString('zh-CN', { hour12: false })}</span></div>}
+    {!decoderFocusMode && <div className="status-strip"><span><i className="status-dot" /> SOURCE <code>{snapshot.project.projectRoot}</code></span><span>TOP <strong>{snapshot.summary.selectedTop}</strong></span><span className="wip-status" title={snapshot.project.statusNote ?? ''}>WIP RTL SNAPSHOT</span>{localAtlas ? <><span>TOP INSTANCES <strong>{snapshot.modules.find(m => m.name === 'lpu_top')?.instances.length}</strong></span><span>RTL FILES <strong>{snapshot.summary.sourceFileCount}</strong></span><span>{localAtlas === 'cluster' ? 'FU · 交互架构' : 'RTL · 矢量拓扑'}</span></> : <><span>FUNCTIONAL BLOCKS <strong>{snapshot.physicalArchitecture.summary.functionalBlockCount}</strong></span><span>DRILL NODES <strong>{snapshot.physicalArchitecture.drilldown.summary.nodeCount}</strong></span><span>SEMANTIC BUSES <strong>{snapshot.physicalArchitecture.drilldown.summary.interfaceCount}</strong></span></>}<span className="status-time">SCAN {new Date(snapshot.generatedAt).toLocaleString('zh-CN', { hour12: false })}</span></div>}
     {error && <div className="error-banner global-error"><span>{error}</span><button onClick={() => setError('')}>×</button></div>}
-    <main className={`workspace ${configurationMode ? 'configuration-workspace' : ''} ${viewMode === 'isa' ? 'isa-workspace' : ''} ${decoderFocusMode ? 'decoder-focus-workspace' : ''} ${leftSidebarOpen ? 'left-sidebar-open' : ''} ${rightSidebarOpen ? 'right-sidebar-open' : ''}`}>
+    {localAtlas ? <DrawioAtlas snapshot={snapshot} pageKey={localAtlas} onPage={openAtlas} onLocate={atlasLocate} onInteractive={openInteractive} views={drillViewportState.current}>{localAtlas === 'cluster' && physicalGraph(true)}</DrawioAtlas> : <main className={`workspace ${configurationMode ? 'configuration-workspace' : ''} ${viewMode === 'isa' ? 'isa-workspace' : ''} ${decoderFocusMode ? 'decoder-focus-workspace' : ''} ${leftSidebarOpen ? 'left-sidebar-open' : ''} ${rightSidebarOpen ? 'right-sidebar-open' : ''}`}>
       <aside className={`left-panel auto-sidebar ${leftSidebarOpen ? 'is-open' : ''}`}><button className="sidebar-edge-trigger left-edge" onClick={() => setLeftSidebarOpen((value) => !value)} aria-label={leftSidebarOpen ? '收起左侧导航' : '展开左侧导航'}>{leftSidebarOpen ? '‹' : '›'}</button><div className="search-block"><div className="search-box"><span>⌕</span><input value={query} onChange={(event) => { setQuery(event.target.value); setShowSearch(true) }} onFocus={() => setShowSearch(true)} placeholder="搜索功能块、RTL、接口、信号…" />{query && <button onClick={() => setQuery('')}>×</button>}</div>{showSearch && query.trim() && <div className="search-results"><div className="search-results-head"><span>{searchResults.length} 个结果</span><button onClick={() => setShowSearch(false)}>关闭</button></div>{searchResults.length ? searchResults.map((result) => <button key={result.id} onClick={() => selectSearchResult(result)}><span className={`search-kind ${result.kind}`}>{result.kind}</span><span><strong>{result.title}</strong><small>{result.subtitle}</small></span></button>) : <p>没有匹配项</p>}</div>}{!physicalMode && <label className="check-row"><input type="checkbox" checked={hideUnrelated} onChange={(event) => setHideUnrelated(event.target.checked)} /><span>搜索时隐藏无关模块</span></label>}</div>
         {physicalMode ? <><div className="left-section-heading"><div><span>PHYSICAL REGIONS</span><small>功能拓扑导航 · RTL-backed parameters</small></div></div><div className="tree-scroll"><PhysicalNavigator regions={snapshot.physicalArchitecture.regions} blocks={snapshot.physicalArchitecture.blocks} selectedBlockId={selectedPhysicalBlockId} query={query} onSelectBlock={selectPhysicalBlock} /></div><div className="left-footer physical-evidence-legend"><label>EVIDENCE</label><div className="legend"><span><i className="evidence-dot status-rtl-confirmed" />RTL confirmed</span><span><i className="evidence-dot status-architecture-inferred" />architecture inferred</span><span><i className="evidence-dot status-needs-review" />needs review</span></div></div></> : <><div className="left-section-heading"><div><span>RTL HIERARCHY</span><small>源码导航 · {snapshot.hierarchy.nodes.length} symbolic instances</small></div><div className="tree-actions"><button onClick={() => setExpanded(new Set(snapshot.hierarchy.nodes.map((node) => node.id)))}>＋</button><button onClick={() => setExpanded(new Set(snapshot.hierarchy.nodes.filter((node) => node.depth === 0).map((node) => node.id)))}>−</button></div></div><div className="tree-scroll"><HierarchyTree nodes={hideUnrelated && query.trim() ? snapshot.hierarchy.nodes.filter((node) => matchedIds.has(node.id) || [...matchedIds].some((id) => id.startsWith(`${node.id}.`))) : snapshot.hierarchy.nodes} modules={moduleMap} selectedId={selectedNodeId} expanded={expanded} matchedIds={matchedIds} legacyIds={legacyIds} onSelect={(id) => selectNode(id, true)} onToggle={toggleNode} /></div><div className="left-footer"><label>TOP MODULE</label><select value={snapshot.summary.selectedTop ?? ''} disabled={topBusy || publicSnapshotMode} title={publicSnapshotMode ? '公网 Snapshot 使用构建时选定的 Top' : undefined} onChange={(event) => changeTop(event.target.value)}>{snapshot.modules.slice().sort((a, b) => a.name.localeCompare(b.name)).map((module) => <option key={module.id} value={module.name}>{module.name}</option>)}</select></div></>}
       </aside>
@@ -404,15 +452,15 @@ export default function App() {
         <div className={`graph-canvas ${viewMode === 'functional' ? 'functional-canvas' : ''} ${configurationMode ? 'configuration-canvas' : ''}`}>
           {configurationMode ? <ConfigurationOverview model={snapshot.configurationOverview} />
             : viewMode === 'isa' ? <IsaExplorer initialFu={isaInitialFu} onOpenArchitecture={openIsaArchitecture} onOpenDecoder={openIsaDecoder} />
-            : viewMode === 'functional' && selectedPhysicalBlock && drillScopeId ? <FunctionalBlockDetail block={selectedPhysicalBlock} nodes={snapshot.physicalArchitecture.drilldown.nodes.filter((node) => node.blockId === selectedPhysicalBlock.id)} drillInterfaces={snapshot.physicalArchitecture.drilldown.interfaces.filter((item) => item.blockId === selectedPhysicalBlock.id)} physicalInterfaces={snapshot.physicalArchitecture.interfaces} rawConnections={snapshot.architecture.rawConnections} currentNodeId={drillScopeId} selectedNodeId={selectedArchitectureNodeId} selectedInterfaceId={selectedDrillInterfaceId} selectedPhysicalInterfaceId={selectedPhysicalInterfaceId} viewState={drillViewportState.current} onBack={navigateDrillParent} onNavigate={navigateDrill} onSelectNode={selectDrillNode} onSelectInterface={selectDrillInterface} onSelectPhysicalInterface={selectPhysicalInterface} onOpenIsa={() => openIsa(selectedPhysicalBlock.kind.toUpperCase() as IsaFu)} />
+            : viewMode === 'functional' && selectedPhysicalBlock && drillScopeId ? <FunctionalBlockDetail key={overviewVisit} block={selectedPhysicalBlock} nodes={snapshot.physicalArchitecture.drilldown.nodes.filter((node) => node.blockId === selectedPhysicalBlock.id)} drillInterfaces={snapshot.physicalArchitecture.drilldown.interfaces.filter((item) => item.blockId === selectedPhysicalBlock.id)} physicalInterfaces={snapshot.physicalArchitecture.interfaces} rawConnections={snapshot.architecture.rawConnections} currentNodeId={drillScopeId} selectedNodeId={selectedArchitectureNodeId} selectedInterfaceId={selectedDrillInterfaceId} selectedPhysicalInterfaceId={selectedPhysicalInterfaceId} viewState={drillViewportState.current} fuDefinition={fuDefinition} onOpenRtl={fuInstance ? () => { switchView('hierarchy'); locateRtlNode(fuInstance.id); setLeftSidebarOpen(true) } : undefined} onBack={navigateDrillParent} onNavigate={navigateDrill} onSelectNode={selectDrillNode} onSelectInterface={selectDrillInterface} onSelectPhysicalInterface={selectPhysicalInterface} onOpenIsa={() => openIsa(selectedPhysicalBlock.kind.toUpperCase() as IsaFu)} />
               : viewMode === 'hierarchy' ? <ArchitectureGraph containers={snapshot.architecture.containers} interfaces={snapshot.architecture.interfaces} rawConnections={snapshot.architecture.rawConnections} modules={moduleMap} focusId={focusId} mode="containment" showLegacy={showLegacy} categoryFilter="all" signalQuery="" selectedNodeId={selectedNodeId} selectedInterfaceId={selectedSemanticInterfaceId} selectedRawConnectionId={selectedRawConnectionId} matchedIds={matchedIds} onSelectNode={(id) => selectNode(id)} onOpenContainer={setFocusId} onSelectInterface={selectSemanticInterface} />
-                 : <PhysicalArchitectureGraph regions={snapshot.physicalArchitecture.regions} blocks={snapshot.physicalArchitecture.blocks} interfaces={snapshot.physicalArchitecture.interfaces} drillNodes={snapshot.physicalArchitecture.drilldown.nodes} drillInterfaces={snapshot.physicalArchitecture.drilldown.interfaces} frontends={snapshot.configurationOverview.frontends} rawConnections={snapshot.architecture.rawConnections} selectedBlockId={selectedPhysicalBlockId} selectedInterfaceId={selectedPhysicalInterfaceId} selectedRawConnectionId={selectedRawConnectionId} planeFilter={planeFilter} signalQuery={signalQuery} connectivityMode={false} onOpenBlock={selectPhysicalBlock} onSelectInterface={selectPhysicalInterface} onSelectDrillInterface={selectDrillInterface} onFocusModeChange={setDecoderFocusMode} />}
+                 : physicalGraph()}
           {!configurationMode && busDetailTarget && <BusDetailView physicalInterface={busDetailTarget.kind === 'physical' ? physicalInterfaceMap.get(busDetailTarget.id) ?? null : null} drillInterface={busDetailTarget.kind === 'drill' ? drillInterfaceMap.get(busDetailTarget.id) ?? null : null} blocks={physicalBlockMap} drillNodes={drillNodeMap} hierarchyNodes={nodeMap} rawConnections={rawConnectionMap} onBack={() => window.history.back()} onOpenPhysicalEndpoint={(id) => selectPhysicalBlock(id)} onOpenDrillEndpoint={openDrillEndpoint} onLocateRtlNode={locateRtlNode} />}
         </div>
         <div className={`graph-legend-bar physical-graph-legend ${viewMode === 'functional' ? 'functional-legend' : ''}`}>{viewMode === 'hierarchy' ? <><span><i className="containment-swatch" />RTL containment = 矩形嵌套</span><span>纯组织 wrapper 只在此视图保留</span></> : <><span><i className="physical-data-swatch" />Data plane · East/West 独立方向</span><span><i className="physical-control-swatch" />Control plane · issue/load</span><span>参考图仅用于形式；所有参数以当前 RTL 为准</span></>}</div>
       </section>
       <div className={`right-sidebar-shell auto-sidebar ${rightSidebarOpen ? 'is-open' : ''}`}><button className="sidebar-edge-trigger right-edge" onClick={() => setRightSidebarOpen((value) => !value)} aria-label={rightSidebarOpen ? '收起右侧检查器' : '展开右侧检查器'}>{rightSidebarOpen ? '›' : '‹'}</button>{viewMode === 'hierarchy' ? <Inspector node={selectedNode} definition={selectedDefinition} parentEdge={parentEdge} selectedInterface={selectedSemanticInterface} selectedRawConnection={selectedRawConnection} rawConnections={rawConnectionMap} relatedInterfaces={relatedSemanticInterfaces} warnings={snapshot.warnings} onSelectInterface={selectSemanticInterface} onSelectRawConnection={setSelectedRawConnectionId} onSaveDescription={saveDescription} physicalBlocks={selectedNodePhysicalBlocks} onSelectPhysicalBlock={selectPhysicalBlock} /> : <PhysicalInspector block={selectedPhysicalBlock} selectedInterface={busDetailTarget ? null : selectedPhysicalInterface} architectureNode={viewMode === 'functional' ? selectedArchitectureNode : null} selectedDrillInterface={busDetailTarget ? null : viewMode === 'functional' ? selectedDrillInterface : null} drillNodes={drillNodeMap} selectedRawConnection={busDetailTarget ? null : selectedRawConnection} blocks={physicalBlockMap} rawConnections={rawConnectionMap} modules={moduleMap} onSelectInterface={selectPhysicalInterface} onSelectRawConnection={setSelectedRawConnectionId} onLocateRtlNode={locateRtlNode} />}</div>
-    </main>
+    </main>}
     {settingsOpen && config && <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && !rescanBusy && setSettingsOpen(false)}><section className="modal scan-modal"><div className="modal-heading"><div><span className="eyebrow">LOCAL SCAN CONFIGURATION</span><h2>重新扫描 RTL</h2></div><button disabled={rescanBusy} onClick={() => setSettingsOpen(false)}>×</button></div><p>只读取指定源码；生成数据写入 Explorer 自己的 <code>data/</code>，不会修改 RTL、filelist 或 Testbench。</p><label>RTL 工程根目录<input value={config.projectRoot} onChange={(event) => setConfig({ ...config, projectRoot: event.target.value })} /></label><div className="form-grid"><label>源码目录<input value={config.sourceDirectory} onChange={(event) => setConfig({ ...config, sourceDirectory: event.target.value })} /></label><label>主 filelist<input value={config.filelist} onChange={(event) => setConfig({ ...config, filelist: event.target.value })} /></label></div><label>Verible 解析器<input value={config.veribleExecutable} onChange={(event) => setConfig({ ...config, veribleExecutable: event.target.value })} /></label>{rescanBusy && scanState && <div className="scan-progress"><div><span>{scanState.message}</span><strong>{scanState.total ? Math.round(scanState.completed / scanState.total * 100) : 0}%</strong></div><progress max={scanState.total || 1} value={scanState.completed} /></div>}<div className="modal-actions"><button className="quiet-button" disabled={rescanBusy} onClick={() => setSettingsOpen(false)}>取消</button><button className="primary-button" disabled={rescanBusy} onClick={rescan}>{rescanBusy ? '解析中…' : '开始真实 RTL 扫描'}</button></div></section></div>}
     {warningsOpen && <div className="drawer-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setWarningsOpen(false)}><aside className="warning-drawer"><div className="modal-heading"><div><span className="eyebrow">PARSER & MAPPING EVIDENCE</span><h2>解析配置与告警</h2></div><button onClick={() => setWarningsOpen(false)}>×</button></div><section className="drawer-summary"><div><span>Parser</span><code>{snapshot.configuration.parserVersion}</code></div><div><span>Filelist</span><code>{snapshot.project.filelist}</code></div><div><span>Physical model</span><p>{snapshot.physicalArchitecture.policy.accuracyStatement}</p></div></section><div className="warning-list">{snapshot.warnings.length ? snapshot.warnings.map((warning, index) => <article key={`${warning.code}-${index}`} className={warning.severity === 'error' ? 'error' : ''}><div><code>{warning.code}</code><span>{warning.severity}</span></div><p>{warning.message}</p><small>{warning.file}{warning.line ? `:${warning.line}` : ''}</small></article>) : <div className="inline-empty">当前没有解析告警。</div>}</div></aside></div>}
     {toast && <div className="toast">✓ {toast}</div>}

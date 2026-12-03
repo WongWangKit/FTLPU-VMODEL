@@ -829,6 +829,7 @@ code { font-family: var(--mono); }
 .graph-first-workspace { grid-template-rows: 58px minmax(0,1fr); }
 .connectivity-canvas-shell { position: relative; min-width: 0; min-height: 0; height: 100%; overflow: hidden; background: #071116; }
 .connectivity-canvas-shell.custom-explorer-scroll { overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.connectivity-canvas-shell[style*="--detail-scale"] > * { zoom: var(--detail-scale); }
 .connectivity-scope-label { position: absolute; z-index: 8; top: 14px; left: 16px; right: 16px; display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; padding: 10px 13px; border: 1px solid rgba(48,82,91,.78); background: rgba(7,19,24,.9); pointer-events: none; }
 .connectivity-scope-label > div { min-width: 0; }
 .connectivity-scope-label span { display: block; color: #5e8089; font: 11px var(--mono); }
@@ -4084,6 +4085,27 @@ code { font-family: var(--mono); }
 .fu-vxm .fu-overview-flow { border-right: 0; border-bottom: 3px solid #172b57; }
 .fu-vxm .fu-overview-inspector { min-height: 170px; }
 @media (max-width: 1100px) { .fu-overview-heading { flex-direction: column; } .fu-overview-metrics { justify-content: start; } .fu-overview-body { grid-template-columns: minmax(0, 1fr); } .fu-overview-flow { border-right: 0; border-bottom: 3px solid #172b57; } }
+/* Keep the evidence panel within reach while leaving the main area to the circuit. */
+.fu-architecture-overview { margin:0 0 14px; border:0; border-bottom:1px solid #b5c6d2; box-shadow:none; }
+.fu-overview-heading { padding:12px 18px; gap:16px; border-bottom:1px solid #bbcbd6; background:#f5f8fa; }
+.fu-overview-heading span,.fu-overview-inspector > span { font:700 11px system-ui,sans-serif; letter-spacing:.09em; color:#20787a; }
+.fu-overview-heading h2 { font-size:21px; margin:4px 0; }
+.fu-overview-heading p,.fu-overview-inspector p { font-size:13px; font-weight:400; line-height:1.5; margin:5px 0; }
+.fu-overview-metrics { gap:4px; max-width:345px; }
+.fu-overview-metrics b { border:1px solid #c2d4dc; border-radius:3px; font-size:11px; padding:4px 6px; }
+.fu-overview-inspector { padding:16px; max-height:70vh; overflow:auto; }
+.fu-overview-inspector h3 { margin:8px 0; font-size:17px; }
+.fu-overview-inspector div { margin-top:10px; padding-top:8px; border-width:1px; }
+.fu-overview-inspector code { font:12px/1.5 ui-monospace,monospace; }
+.fu-overview-inspector button { padding:7px; font-size:13px; }
+.fu-overview-body,.fu-vxm .fu-overview-body { min-height:0; grid-template-columns:minmax(0,1fr) clamp(200px,17vw,275px); }
+.fu-overview-flow,.fu-vxm .fu-overview-flow { height:clamp(400px,67vh,800px); border:0; border-right:1px solid #c9d7de; }
+.drilldown-workspace:has(.drill-isa-link) .drill-commandbar { display:flex; min-width:0; overflow:auto; gap:8px; }
+.drilldown-workspace:has(.drill-isa-link) .drill-back { min-width:auto; white-space:nowrap; }
+.drilldown-workspace:has(.drill-isa-link) .drill-breadcrumbs { flex:1; overflow:auto; }
+.drilldown-workspace:has(.drill-isa-link) .drill-current-title { display:none; }
+@media(max-width:900px){.fu-overview-body,.fu-vxm .fu-overview-body{grid-template-columns:minmax(0,1fr)}.fu-overview-inspector{max-height:none}.fu-overview-heading{gap:6px}.fu-overview-flow{height:52vh}}
+
 .sxm-native-flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin: 20px 0; }
 .sxm-native-flow article { min-height: 148px; padding: 18px; border: 3px solid #b4c3d8; background: #f3f7fd; display: flex; flex-direction: column; gap: 10px; }
 .sxm-native-flow article.active { border-color: #bd7513; background: #fff1ce; }

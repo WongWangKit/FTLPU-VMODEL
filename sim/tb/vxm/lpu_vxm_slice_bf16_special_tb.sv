@@ -41,6 +41,10 @@ module lpu_vxm_slice_bf16_special_tb;
 
   logic active_direction;
   logic [TILES-1:0] row_data_valid;
+  bit split_function_slots;
+  integer launch_block[TILES];
+  logic [7:0] consumed_blocks[TILES];
+  initial split_function_slots=$test$plusargs("SPLIT_FUNCTION_SLOTS");
   logic [TILES-1:0] input_seen;
   logic [TILES-1:0] done_seen;
   logic [CELLS*STREAMS-1:0] result_seen;
@@ -100,7 +104,8 @@ module lpu_vxm_slice_bf16_special_tb;
     west_data = '0;
     for (integer row = 0; row < TILES; row++) begin
       if (row_data_valid[row]) begin
-        west_valid[source_cell(row)*STREAMS +: STREAMS] = ALL_INPUTS;
+        west_valid[source_cell(row)*STREAMS +: STREAMS] =
+          split_function_slots ? (32'hf << (4*launch_block[row])) : ALL_INPUTS;
         for (integer block = 0; block < 8; block++) begin
           logic [15:0] operand;
           operand = operand_for_block(block);
@@ -132,6 +137,7 @@ module lpu_vxm_slice_bf16_special_tb;
       for (integer row = 0; row < TILES; row++) begin
         row_load_cycle[row] <= -1;
         input_cycle[row] <= -1;
+        consumed_blocks[row] <= '0;
       end
     end else begin
       cycle_count <= cycle_count + 1;
@@ -144,12 +150,17 @@ module lpu_vxm_slice_bf16_special_tb;
 
         if (row_data_valid[row]) begin
           if (dut.tile_stream_consumed[row*STREAMS +: STREAMS] !==
-              ALL_INPUTS)
+              (split_function_slots ? (32'hf << (4*launch_block[row])) : ALL_INPUTS))
             $fatal(1,
               "direction %0d row %0d BF16 Special beat not consumed",
               active_direction, row);
           input_seen[row] <= 1'b1;
-          input_cycle[row] <= cycle_count;
+          if(!split_function_slots || launch_block[row]==0)input_cycle[row] <= cycle_count;
+          if(split_function_slots)begin
+            if(consumed_blocks[row][launch_block[row]] || cycle_count!=row_load_cycle[row]+2+launch_block[row])
+              $fatal(1,"misplaced or duplicate BF16 block row=%d block=%d",row,launch_block[row]);
+            consumed_blocks[row][launch_block[row]] <= 1;
+          end
         end else if (|dut.tile_stream_consumed[row*STREAMS +: STREAMS]) begin
           $fatal(1, "Slice consumed BF16 Special data outside a port beat");
         end
@@ -265,9 +276,13 @@ module lpu_vxm_slice_bf16_special_tb;
 
       repeat (2) @(posedge clk);
       @(negedge clk);
-      for (integer wave = 0; wave < TILES; wave++) begin
+      for (integer wave = 0; wave < TILES+(split_function_slots?7:0); wave++) begin
         row_data_valid = '0;
-        row_data_valid[wave] = 1'b1;
+        if(split_function_slots)begin
+          for(integer r=0;r<TILES;r++)if(wave>=r && wave-r<8)begin
+            row_data_valid[r]=1;launch_block[r]=wave-r;
+          end
+        end else row_data_valid[wave] = 1'b1;
         @(posedge clk);
         @(negedge clk);
       end
@@ -280,6 +295,8 @@ module lpu_vxm_slice_bf16_special_tb;
           $fatal(1, "row %0d BF16 Special beat was misaligned", row);
       if (input_seen != {TILES{1'b1}})
         $fatal(1, "not every Slice row consumed its BF16 beat");
+      if(split_function_slots)for(int r=0;r<TILES;r++)if(consumed_blocks[r]!==8'hff)
+        $fatal(1,"not every physical block consumed its scheduled operands");
     end
   endtask
 

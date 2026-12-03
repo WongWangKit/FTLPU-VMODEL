@@ -68,11 +68,18 @@ module lpu_mxm_macro_frontend #(
 	logic scheduler_fault;
 	logic [3:0] scheduler_fault_code;
 
-	assign fault_o = decoder_fault || scheduler_fault;
-	assign fault_code_o = decoder_fault ? {1'b0, decoder_fault_code} : {1'b1, scheduler_fault_code};
+	wire prime_fault, tail, refill_safe;
+    wire blocked=prime_i && context_fifo_valid && !context_fifo_ready;
+    lpu_program_prime_window u_safe_prefix(.clk_i,.rst_ni,.prime_i(prime_i && !run_i),
+      .decoder_drained_i(decoder_done_o && !word_fifo_valid && !decoder_context_valid && !context_fifo_valid),
+      .context_fire_i(decoder_context_valid && decoder_context_ready),.context_cycle_i(decoder_start_cycle),
+      .scheduler_ready_i(!decoder_fault && !scheduler_fault),.scheduler_blocked_i(blocked),
+      .stream_prefix_i(blocked && refill_safe),.tail_o(tail),.ready_o(prime_ready_o),.fault_o(prime_fault));
+    assign fault_o = decoder_fault || scheduler_fault || prime_fault;
+	assign fault_code_o = prime_fault ? 5'd31 : decoder_fault ? {1'b0, decoder_fault_code} : {1'b1, scheduler_fault_code};
 	assign fetch_word_ready_o = word_fifo_enqueue_ready && !fault_o;
 	assign idle_o = (word_fifo_level_o == '0) && (context_fifo_level_o == '0) && (active_count_o == '0);
-	assign prime_ready_o = prime_i && decoder_done_o && (context_fifo_level_o == '0) && !fault_o;
+
 
 	// The Word FIFO decouples fixed-latency Local-iMEM Fetch from variable-rate bit parsing.
 	lpu_fifo #(
@@ -169,7 +176,7 @@ module lpu_mxm_macro_frontend #(
 		.issue_ready_i,
 		.issue_instruction_o,
 		.issue_cycle_o,
-		.conflict_o(scheduler_conflict),
+		.first_refill_safe_o(refill_safe),.conflict_o(scheduler_conflict),
 		.fault_o(scheduler_fault),
 		.fault_code_o(scheduler_fault_code),
 		.active_count_o

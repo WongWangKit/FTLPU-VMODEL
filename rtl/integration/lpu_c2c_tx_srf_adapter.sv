@@ -15,9 +15,9 @@ module lpu_c2c_tx_srf_adapter #(
   input  logic clk_i,
   input  logic rst_ni,
 
-  // One Send issue selects one of the C2C-attached East streams E0..E7.
+  // Local source in the ordinary E0..E31 file; not the link lane.
   input  logic tx_issue_valid_i,
-  input  logic [2:0] tx_stream_index_i,
+  input  logic [4:0] tx_stream_index_i,
 
   input  logic [2*COLUMNS*SUPERLANES*STREAMS-1:0] srf_state_valid_i,
   input  logic [2*COLUMNS*SUPERLANES*STREAMS*SEGMENT_BITS-1:0]
@@ -34,13 +34,15 @@ module lpu_c2c_tx_srf_adapter #(
     srf_consume_o
 );
   localparam integer EAST_DIRECTION = 0;
+  if (STREAMS != 32 || SUPERLANES != 4 || TX_COLUMN >= COLUMNS)
+    initial $fatal(1,"legacy Peer TX requires four tiles and 32 local SRs at TX_COLUMN");
 
   logic selector_valid_d1_q;
   logic selector_valid_d2_q;
   logic selector_valid_d3_q;
-  logic [2:0] selector_stream_d1_q;
-  logic [2:0] selector_stream_d2_q;
-  logic [2:0] selector_stream_d3_q;
+  logic [4:0] selector_stream_d1_q;
+  logic [4:0] selector_stream_d2_q;
+  logic [4:0] selector_stream_d3_q;
 
   integer tile;
   integer selected_stream;
@@ -101,7 +103,7 @@ module lpu_c2c_tx_srf_adapter #(
         end
       endcase
 
-      tile_stream_idx_o[tile*5 +: 5] = {2'b00, selected_stream[2:0]};
+      tile_stream_idx_o[tile*5 +: 5] = selected_stream[4:0];
       state_index = ((EAST_DIRECTION*COLUMNS + TX_COLUMN)*SUPERLANES + tile)*
                     STREAMS + selected_stream;
       tile_valid_o[tile] = selected_valid && srf_state_valid_i[state_index];

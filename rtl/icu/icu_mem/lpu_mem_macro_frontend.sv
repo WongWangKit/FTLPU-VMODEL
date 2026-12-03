@@ -1,5 +1,6 @@
 module lpu_mem_macro_frontend #(
-	parameter integer ACTIVE_CONTEXTS = 4,
+	parameter integer PACKED_MEM_ROW_BITS=13,
+    parameter integer ACTIVE_CONTEXTS = 4,
 	parameter integer WORD_FIFO_DEPTH = 4,
 	parameter integer CONTEXT_FIFO_DEPTH = 4
 ) (
@@ -71,8 +72,15 @@ module lpu_mem_macro_frontend #(
 	logic scheduler_fault;
 	logic [3:0] scheduler_fault_code;
 
-	assign fault_o = decoder_fault || scheduler_fault;
-	assign fault_code_o = decoder_fault ? {1'b0, decoder_fault_code} : {1'b1, scheduler_fault_code};
+	wire tail,prime_fault,scheduler_prime_ready;
+    wire blocked=prime_i && context_fifo_valid && !context_fifo_ready;
+    lpu_program_prime_window u_prefix(.clk_i,.rst_ni,.prime_i(prime_i && !run_i),
+      .decoder_drained_i(decoder_done_o && !decoder_context_valid && !context_fifo_valid && !word_fifo_valid),
+      .context_fire_i(decoder_context_valid && decoder_context_ready),.context_cycle_i(decoder_start_cycle),
+      .scheduler_ready_i(scheduler_prime_ready),.scheduler_blocked_i(blocked),
+      .stream_prefix_i(blocked && scheduler_start_cycle>=2),.tail_o(tail),.ready_o(prime_ready_o),.fault_o(prime_fault));
+    assign fault_o = decoder_fault || scheduler_fault || prime_fault;
+	assign fault_code_o = prime_fault ? 5'd31 : decoder_fault ? {1'b0, decoder_fault_code} : {1'b1, scheduler_fault_code};
 	assign word_fifo_enqueue_valid = fetch_word_valid_i && !fault_o;
 	assign fetch_word_ready_o = word_fifo_enqueue_ready && !fault_o;
 	assign idle_o = (word_fifo_level_o == '0) && (context_fifo_level_o == '0) && scheduler_idle;
@@ -93,7 +101,7 @@ module lpu_mem_macro_frontend #(
 		.level_o(word_fifo_level_o)
 	);
 
-	lpu_mem_macro_decoder u_decoder (
+	lpu_mem_macro_decoder #(.PACKED_MEM_ROW_BITS(PACKED_MEM_ROW_BITS)) u_decoder (
 		.clk_i,
 		.rst_ni,
 		.word_valid_i(word_fifo_valid),
@@ -167,7 +175,7 @@ module lpu_mem_macro_frontend #(
 		.mem_issue_cycle_o,
 		.active_count_o,
 		.idle_o(scheduler_idle),
-		.prime_ready_o,
+		.prime_ready_o(scheduler_prime_ready),
 		.conflict_o(scheduler_conflict),
 		.fault_o(scheduler_fault),
 		.fault_code_o(scheduler_fault_code)

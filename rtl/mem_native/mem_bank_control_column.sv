@@ -97,10 +97,17 @@ module mem_bank_control_column #(
         for (tile = 0; tile < P_TILE_ROWS; tile = tile + 1) begin : gen_decode
             wire [31:0] tile_cmd;
             assign tile_cmd = leaf_cmd_raw[tile*32 +: 32];
-            assign leaf_cmd_opcode_o[tile*3 +: 3] = tile_cmd[2:0];
+            // A diagonal keeps the bank and aligned row group. Decode only
+            // at the leaf tap: the unmodified root address continues north.
+            localparam integer PHASE_BITS = $clog2(P_TILE_ROWS);
+            wire diag_rd = tile_cmd[2:0] == 3'd5;
+            wire diag_wr = tile_cmd[2:0] == 3'd6;
+            wire [PHASE_BITS-1:0] phase = tile_cmd[15+:PHASE_BITS] + PHASE_BITS'(tile);
+            assign leaf_cmd_opcode_o[tile*3 +: 3] = diag_rd ? 3'd0 : diag_wr ? 3'd1 : tile_cmd[2:0];
             assign leaf_cmd_stream_idx_o[tile*5 +: 5] = tile_cmd[7:3];
             assign leaf_cmd_stream_dir_o[tile] = tile_cmd[8];
-            assign leaf_cmd_row_o[tile*15 +: 15] = tile_cmd[29:15];
+            assign leaf_cmd_row_o[tile*15 +: 15] = (diag_rd || diag_wr) ?
+                {tile_cmd[29:15+PHASE_BITS],phase} : tile_cmd[29:15];
             assign leaf_cmd_preserve_o[tile] = tile_cmd[31];
         end
     endgenerate

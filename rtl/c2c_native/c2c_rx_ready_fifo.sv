@@ -3,15 +3,15 @@
 // Complete received vectors only. Destination selection belongs to Receive.
 // DEPTH >= 1. No empty-to-output combinational fall-through.
 module c2c_rx_ready_fifo #(
-  parameter integer DEPTH = 2
+  parameter integer DEPTH = 2, parameter integer BITS = 256
 ) (
   input  logic clk_i,
   input  logic rst_ni,
   input  logic enq_valid_i,
-  input  logic [255:0] enq_payload_i,
+  input  logic [BITS-1:0] enq_payload_i,
   input  logic deq_pop_i,
   output logic deq_valid_o,
-  output logic [255:0] deq_payload_o,
+  output logic [BITS-1:0] deq_payload_o,
   output logic full_o,
   output logic empty_o,
   output logic [$clog2(DEPTH+1)-1:0] count_o
@@ -19,7 +19,7 @@ module c2c_rx_ready_fifo #(
   localparam integer PTR_BITS = (DEPTH <= 1) ? 1 : $clog2(DEPTH);
   localparam integer COUNT_BITS = $clog2(DEPTH+1);
 
-  logic [255:0] payload_mem [0:DEPTH-1];
+  logic [BITS-1:0] payload_mem [0:DEPTH-1];
   logic [PTR_BITS-1:0] read_ptr_q, write_ptr_q;
   logic [COUNT_BITS-1:0] count_q;
   logic enq_fire, deq_fire;

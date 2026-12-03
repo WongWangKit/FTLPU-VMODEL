@@ -45,7 +45,7 @@ module lpu_qctl_relay #(
 	output logic [QUEUE_COUNT-1:0] queue_loaded_o,
 	output logic [QUEUE_COUNT-1:0] queue_head_valid_o,
 	output logic [QUEUE_COUNT*lpu_qctl_pkg::QCTL_RECORD_WIDTH-1:0] queue_head_record_o,
-	output logic [QUEUE_COUNT-1:0] queue_head_error_o,
+	output logic [QUEUE_COUNT-1:0] queue_head_error_o,queue_step_allowed_o,
 
 	output logic [QUEUE_COUNT-1:0] configure_valid_o,
 	output logic [QUEUE_COUNT*ENTRY_COUNT_WIDTH-1:0] configure_count_o,
@@ -192,7 +192,7 @@ module lpu_qctl_relay #(
 		queue_loaded_o = '0;
 		queue_head_valid_o = '0;
 		queue_head_record_o = '0;
-		queue_head_error_o = '0;
+		queue_head_error_o = '0; queue_step_allowed_o='0;
 		for(integer queue_index = 0; queue_index < QUEUE_COUNT; queue_index++)begin
 			integer local_index;
 			integer head_index;
@@ -228,6 +228,10 @@ module lpu_qctl_relay #(
 						queue_head_error_o[queue_index] = !record_valid_q[physical_address];
 						if(record_valid_q[physical_address])begin
 							queue_head_valid_o[queue_index] = 1'b1;
+                            if(head_index+1==directory_count_q[local_index])queue_step_allowed_o[queue_index]=1;
+                            else if(physical_address+1<REGION_DEPTH)
+                              queue_step_allowed_o[queue_index]=record_valid_q[physical_address+1] &&
+                               qctl_record_mem[physical_address+1][31:0]>qctl_record_mem[physical_address][31:0];
 							queue_head_record_o[queue_index*lpu_qctl_pkg::QCTL_RECORD_WIDTH+:
 								lpu_qctl_pkg::QCTL_RECORD_WIDTH] = qctl_record_mem[physical_address];
 						end

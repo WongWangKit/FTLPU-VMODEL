@@ -231,7 +231,12 @@ export default function ArchitectureGraph({
     const containerMap = new Map(containers.map((container) => [container.id, container]))
     const focus = containerMap.get(focusId) ?? containers.find((container) => !container.parentId)!
     const directChildren = containers.filter((container) => container.parentId === focus.id && (showLegacy || container.primary))
-    const cluster = focus.depth === 0 ? directChildren.find((container) => container.name === 'u_fu_subsystems') ?? null : null
+    // Only the original three-child top has a hand-positioned cluster preview.
+    // For other products, show one real level per scope and size it to its children.
+    const rootChildren = containers.filter((node) => node.depth === 1)
+    const gridScope = mode === 'containment' && !(rootChildren.length === 3 &&
+      ['u_program_load_system', 'u_program_distribute_system', 'u_fu_subsystems'].every((name) => rootChildren.some((node) => node.name === name)))
+    const cluster = !gridScope && focus.depth === 0 ? directChildren.find((container) => container.name === 'u_fu_subsystems') ?? null : null
     const clusterChildren = cluster ? containers.filter((container) => container.parentId === cluster.id && (showLegacy || container.primary)) : []
     const displayed = [focus, ...directChildren, ...clusterChildren]
     const displayedIds = new Set(displayed.map((container) => container.id))
@@ -267,7 +272,10 @@ export default function ArchitectureGraph({
       position: { x: 0, y: 0 },
       draggable: false,
       selectable: true,
-      style: rootFrame,
+      style: gridScope ? {
+        width: 120 + Math.max(1, Math.min(4, directChildren.length)) * 350,
+        height: 130 + Math.max(1, Math.ceil(directChildren.length / 4)) * 205,
+      } : rootFrame,
       data: {
         container: focus,
         definition: modules.get(focus.moduleName),
@@ -309,7 +317,9 @@ export default function ArchitectureGraph({
       })
     }
     directChildren.filter((child) => child.id !== cluster?.id).forEach((child, index) => {
-      const layout = focus.depth === 0 ? topLayout(child, cluster?.id ?? null, index) : internalLayout(child, index)
+      const layout = gridScope
+        ? { x: 60 + (index % 4) * 350, y: 96 + Math.floor(index / 4) * 205, width: 310, height: 176 }
+        : focus.depth === 0 ? topLayout(child, cluster?.id ?? null, index) : internalLayout(child, index)
       nodeList.push({
         id: child.id,
         type: 'module',

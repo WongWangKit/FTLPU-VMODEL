@@ -651,13 +651,14 @@ interface Props {
   planeFilter: 'all' | 'data' | 'control'
   signalQuery: string
   connectivityMode: boolean
+  fuClusterOnly?: boolean
   onOpenBlock: (id: string) => void
   onSelectInterface: (id: string) => void
   onSelectDrillInterface: (id: string) => void
   onFocusModeChange?: (active: boolean) => void
 }
 
-export default function PhysicalArchitectureGraph({ regions, blocks, interfaces, drillNodes, drillInterfaces, frontends, rawConnections, selectedBlockId, selectedInterfaceId, selectedRawConnectionId, planeFilter, signalQuery, connectivityMode, onOpenBlock, onSelectInterface, onSelectDrillInterface, onFocusModeChange }: Props) {
+export default function PhysicalArchitectureGraph({ regions, blocks, interfaces, drillNodes, drillInterfaces, frontends, rawConnections, selectedBlockId, selectedInterfaceId, selectedRawConnectionId, planeFilter, signalQuery, connectivityMode, fuClusterOnly = false, onOpenBlock, onSelectInterface, onSelectDrillInterface, onFocusModeChange }: Props) {
   const [activeFrontendId, setActiveFrontendId] = useState<ConfigurationFrontend['id'] | null>(null)
   const flowRef = useRef<ReactFlowInstance<Node<PhysicalNodeData>, PhysicalGraphEdge> | null>(null)
   const fitOptions = { padding: 0.06, maxZoom: 1.05 }
@@ -805,7 +806,7 @@ export default function PhysicalArchitectureGraph({ regions, blocks, interfaces,
         const block = blockById.get(spec.blockId)
         const frontend = frontendByFu.get(spec.fu)
         node({ id: `reference:frontend-${index}`, label: 'Frontend', x: centerX - 85, y: 1255, width: 170, height: 76, note: `${spec.label} FU-local frontend. Click to open the FU-specific interactive frontend level.`, frontend })
-        node({ id: spec.blockId, label: spec.label, x: centerX - 95, y: 1443, width: 190, height: 124, note: block?.function ?? `${spec.label} functional unit`, block, selected: selectedBlock(spec.blockId) })
+        node({ id: spec.blockId, label: fuClusterOnly ? `${spec.label} · ${index < 3 ? "西" : index === 3 ? "中央" : "东"}` : spec.label, x: centerX - 95, y: 1443, width: 190, height: 124, note: block?.function ?? `${spec.label} functional unit`, block, selected: selectedBlock(spec.blockId) })
       })
 
       const interfaceSpecs = [
@@ -855,6 +856,12 @@ export default function PhysicalArchitectureGraph({ regions, blocks, interfaces,
         item.style = { ...item.style, opacity: content.includes(query) ? 1 : 0.24 }
       }
       const visibleEdges = edges.filter((item) => planeFilter === 'all' || (planeFilter === 'data' ? item.data?.relation === 'interface' : item.data?.relation !== 'interface'))
+      if (fuClusterOnly) {
+        const ids=new Set(fuSpecs.map(s=>String(s.blockId)))
+        const visible=nodes.filter(n=>ids.has(n.id)||/^reference:(frontend|fu-interface)-\d+$/.test(n.id))
+        const keep=new Set(visible.map(n=>n.id))
+        return {nodes:visible,edges:visibleEdges.filter(e=>keep.has(e.source)&&keep.has(e.target))}
+      }
       return { nodes, edges: visibleEdges }
     }
 
@@ -1160,7 +1167,7 @@ export default function PhysicalArchitectureGraph({ regions, blocks, interfaces,
       }]
     })
     return { nodes, edges: [...edges, ...programEdges, ...frontendEdges] }
-  }, [regions, blocks, interfaces, drillNodes, drillInterfaces, frontends, rawConnections, selectedBlockId, selectedInterfaceId, selectedRawConnectionId, planeFilter, signalQuery, connectivityMode, onSelectInterface, onSelectDrillInterface])
+  }, [regions, blocks, interfaces, drillNodes, drillInterfaces, frontends, rawConnections, selectedBlockId, selectedInterfaceId, selectedRawConnectionId, planeFilter, signalQuery, connectivityMode, fuClusterOnly, onSelectInterface, onSelectDrillInterface])
 
   const activeFrontend = activeFrontendId == null ? null : frontends.find((frontend) => frontend.id === activeFrontendId) ?? null
   if (activeFrontend) return <FrontendArchitectureLevel frontend={activeFrontend} onBack={() => setActiveFrontendId(null)} onFocusModeChange={onFocusModeChange} />
@@ -1183,7 +1190,7 @@ export default function PhysicalArchitectureGraph({ regions, blocks, interfaces,
     }}
     onEdgeClick={(_, edge) => { if (edge.type === 'programLoad') onSelectDrillInterface(edge.id); else if (edge.type === 'physical') onSelectInterface(edge.id) }}
     minZoom={0.25}
-    maxZoom={1.8}
+    maxZoom={fuClusterOnly ? 5 : 1.8}
     fitView
     fitViewOptions={fitOptions}
     onInit={(instance) => { flowRef.current = instance }}

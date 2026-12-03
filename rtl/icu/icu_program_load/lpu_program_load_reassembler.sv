@@ -10,7 +10,7 @@ module lpu_program_load_reassembler #(
 	output logic config_fifo_dequeue_ready_o,
 	input logic [31:0] config_fifo_dequeue_byte_count_i,
 	input logic [1:0] config_fifo_dequeue_scope_i,
-	input logic [lpu_program_load_pkg::PROGRAM_DESTINATION_WIDTH-1:0]
+	input logic [lpu_program_load_pkg::PROGRAM_TRANSFER_KEY_WIDTH-1:0]
 		config_fifo_dequeue_destination_i,
 	input logic [1:0] config_fifo_dequeue_format_i,
 	input logic [16:0] config_fifo_dequeue_imem_base_address_i,
@@ -32,7 +32,7 @@ module lpu_program_load_reassembler #(
 	output logic [127:0] reasm_word_data_o,
 	output logic [3:0] reasm_word_strb_o,
 	output logic [1:0] reasm_word_scope_o,
-	output logic [lpu_program_load_pkg::PROGRAM_DESTINATION_WIDTH-1:0]
+	output logic [lpu_program_load_pkg::PROGRAM_TRANSFER_KEY_WIDTH-1:0]
 		reasm_word_destination_o,
 	output logic [16:0] reasm_word_imem_address_o,
 	output logic reasm_word_image_last_o,
@@ -60,7 +60,7 @@ module lpu_program_load_reassembler #(
 	logic image_active_q;
 	logic config_seen_q;
 	logic [1:0] image_scope_q;
-	logic [lpu_program_load_pkg::PROGRAM_DESTINATION_WIDTH-1:0] image_destination_q;
+	logic [lpu_program_load_pkg::PROGRAM_TRANSFER_KEY_WIDTH-1:0] image_destination_q;
 	logic [1:0] image_format_q;
 	logic [16:0] image_imem_base_address_q;
 	logic [15:0] image_expected_word_count_q;
@@ -172,7 +172,10 @@ module lpu_program_load_reassembler #(
 		end
 	end
 
-	assign config_start_w = config_fifo_dequeue_valid_i && !config_seen_q && !fault_q;
+	// A new descriptor may already be queued while completed bytes of the previous
+	// image are waiting for the local Word FIFO. Retire its final word first.
+	assign config_start_w = config_fifo_dequeue_valid_i && !config_seen_q && !fault_q &&
+		!(image_active_q && image_last_seen_q);
 	assign config_descriptor_illegal_w = config_start_w && (
 		(config_fifo_dequeue_byte_count_i == '0) ||
 		((config_fifo_dequeue_format_i != PROGRAM_FORMAT_96) && (config_fifo_dequeue_format_i != PROGRAM_FORMAT_128)) ||
@@ -183,8 +186,7 @@ module lpu_program_load_reassembler #(
 		 (config_fifo_dequeue_destination_i[PROGRAM_DESTINATION_HEMISPHERE_BIT] != PROGRAM_HEMISPHERE_EAST)) ||
 		((config_fifo_dequeue_scope_i == PROGRAM_SCOPE_WEST) &&
 		 (config_fifo_dequeue_destination_i[PROGRAM_DESTINATION_HEMISPHERE_BIT] != PROGRAM_HEMISPHERE_WEST)) ||
-		(config_fifo_dequeue_destination_i[PROGRAM_DESTINATION_KIND_MSB:PROGRAM_DESTINATION_KIND_LSB] >
-		 PROGRAM_TARGET_SXM_PERMUTE) ||
+		!transfer_legal(config_fifo_dequeue_destination_i) ||
 		(config_fifo_dequeue_expected_word_count_i == '0) ||
 		({1'b0, config_fifo_dequeue_imem_base_address_i} + config_fifo_dequeue_expected_word_count_i > IMEM_DEPTH) ||
 		(config_fifo_dequeue_image_first_i && (image_active_q || (buffer_count_q != '0))) ||

@@ -850,20 +850,17 @@ module lpu_vxm_tile_execution #(
         // A Feedback head consumes the fixed tail slot selected by the
         // current chain length. A same-edge new tail result below has
         // priority and replaces the consumed value.
+        // Index the physical tail, not a speculative head+7 slice. Reuse
+        // the same consume predicate as the later tail replacement check.
+        if (stage_chain_tail[clear_stage] &&
+            feedback_slot_consumed(clear_stage, active_config.chain_length))
+          feedback_valid_q[clear_stage*LANES +: LANES] <= '0;
         if (stage_accept[clear_stage] && stage_chain_head[clear_stage] &&
-            (pending_instruction_q[
-              clear_stage*VXM_LOCAL_MAX_INSTRUCTION_WIDTH+3 +: 2] ==
-             2'b10)) begin
+            pending_instruction_q[clear_stage*VXM_LOCAL_MAX_INSTRUCTION_WIDTH+3 +: 2] == 2'b10)
           case (active_config.chain_length)
-            VXM_CHAIN_LENGTH_2:
-              feedback_valid_q[(clear_stage+1)*LANES +: LANES] <= '0;
-            VXM_CHAIN_LENGTH_4:
-              feedback_valid_q[(clear_stage+3)*LANES +: LANES] <= '0;
-            VXM_CHAIN_LENGTH_8:
-              feedback_valid_q[(clear_stage+7)*LANES +: LANES] <= '0;
+            VXM_CHAIN_LENGTH_2, VXM_CHAIN_LENGTH_4, VXM_CHAIN_LENGTH_8: ;
             default: fault_o <= 1'b1;
           endcase
-        end
         if ((|lane_request_accepted[clear_stage*LANES +: LANES]) &&
             !(&lane_request_accepted[clear_stage*LANES +: LANES]))
           fault_o <= 1'b1;

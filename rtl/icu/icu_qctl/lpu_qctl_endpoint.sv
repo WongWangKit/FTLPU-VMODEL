@@ -20,7 +20,7 @@ module lpu_qctl_endpoint #(
 	input logic store_loaded_i,
 	input logic store_head_valid_i,
 	input logic [lpu_qctl_pkg::QCTL_RECORD_WIDTH-1:0] store_head_record_i,
-	input logic store_head_error_i,
+	input logic store_head_error_i,store_step_allowed_i,
 
 	input logic [lpu_qctl_pkg::QCTL_CYCLE_WIDTH-1:0] scheduler_cycle_i,
 	output logic scheduler_counter_ce_o,
@@ -133,7 +133,7 @@ module lpu_qctl_endpoint #(
 	lpu_qctl_controller u_controller (
 		.clk_i, .rst_ni, .clear_i, .configure_valid_i, .run_i,
 		.configured_i(configured_o), .primed_i(primed_o), .done_i(done_o),
-		.scheduler_cycle_i, .scheduler_counter_ce_o,
+		.scheduler_cycle_i, .scheduler_counter_ce_o,.step_allowed_i(store_step_allowed_i),
 		.head_valid_i(head_valid), .head_record_i(store_head_record_i),
 		.head_retire_o(head_retire),
 		.sync_arrive_valid_o, .sync_release_valid_i,

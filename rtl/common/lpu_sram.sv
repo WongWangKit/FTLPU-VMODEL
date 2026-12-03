@@ -18,6 +18,7 @@ module lpu_sram #(
 );
 	logic [DATA_WIDTH-1:0] memory_q[0:DEPTH-1];
 	logic rvalid_q;
+	logic has_read_q;
 	logic [DATA_WIDTH-1:0] rdata_q;
 
 	initial begin
@@ -27,24 +28,25 @@ module lpu_sram #(
 	end
 
 	assign rvalid_o = rvalid_q;
-	assign rdata_o = rdata_q;
+	assign rdata_o = has_read_q ? rdata_q : '0;
 
 	// The 1RW port writes when wen_i is high; otherwise it performs a synchronous read.
+	// Reset invalidates the observable output, not the RAM cells. Keep the
+	// single-port synchronous memory outside the asynchronous reset process.
+	always_ff @(posedge clk_i) begin
+		if(rst_ni && cen_i)begin
+			if(wen_i) memory_q[address_i] <= wdata_i;
+			else rdata_q <= memory_q[address_i];
+		end
+	end
 	always_ff @(posedge clk_i or negedge rst_ni) begin
 		if(!rst_ni)begin
 			rvalid_q <= 1'b0;
-			rdata_q <= '0;
+			has_read_q <= 1'b0;
 		end
 		else begin
 			rvalid_q <= cen_i && !wen_i;
-			if(cen_i)begin
-				if(wen_i)begin
-					memory_q[address_i] <= wdata_i;
-				end
-				else begin
-					rdata_q <= memory_q[address_i];
-				end
-			end
+			if(cen_i && !wen_i) has_read_q <= 1'b1;
 		end
 	end
 endmodule

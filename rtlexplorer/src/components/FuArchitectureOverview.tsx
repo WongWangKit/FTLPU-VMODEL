@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { ReactFlow, Background, MarkerType, Position, type Edge, type Node, type ReactFlowInstance, type Viewport } from '@xyflow/react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ReactFlow, Background, MarkerType, Position, useReactFlow, useStore, type Edge, type Node, type ReactFlowInstance, type Viewport } from '@xyflow/react'
 import type { ArchitectureDrillNode, PhysicalFunctionalBlock } from '../types'
 
 type FuKind = 'mem' | 'sxm' | 'vxm'
@@ -34,6 +34,7 @@ interface Props {
   nodes: Map<string, ArchitectureDrillNode>
   onNavigate: (id: string) => void
   onSelectNode: (id: string) => void
+  savedViewport?: Viewport
   onReady: (instance: ReactFlowInstance) => void
   onViewportChange: (viewport: Viewport) => void
 }
@@ -96,7 +97,7 @@ function diagram(kind: FuKind, block: PhysicalFunctionalBlock, nodes: Map<string
   const stages = numberOf(tileNode, 'STAGES', 16)
   const lanes = numberOf(tileNode, 'LANES', 8)
   const cards: Card[] = [
-    { id: 'issue', title: 'ICU / resident issue', subtitle: '8 local widths 6/5/7/6/7/5/7/6 + 15-bit global', detail: 'Eight heterogeneous local words and one global config word feed VXM Control. In the formal FU cluster, issue valid is currently tied low; this diagram shows the internal slice contract.', source: 'rtl/core/lpu_pkg.sv · vxm_local_instruction_width; rtl/core/lpu_fu_subsystem_cluster.sv · u_vxm_subsystem', tone: 'control', x: 40, y: 30, width: 380, drillId: `${base}:issue`, chips: Array.from({ length: 8 }, (_, i) => `Q${i}`) },
+    { id: 'issue', title: 'ICU / resident issue', subtitle: '8 local widths 6/5/7/6/7/5/7/6 + 15-bit global', detail: 'Eight heterogeneous local words and one global config word feed VXM Control. This diagram shows the internal slice contract; the active subsystem wrapper provides its bindings.', source: 'rtl/core/lpu_pkg.sv · vxm_local_instruction_width; rtl/core/lpu_fu_subsystem_cluster.sv · u_vxm_subsystem', tone: 'control', x: 40, y: 30, width: 380, drillId: `${base}:issue`, chips: Array.from({ length: 8 }, (_, i) => `Q${i}`) },
     { id: 'control', title: 'VXM Control', subtitle: '8 local waves + 1 global wave · 4 rows', detail: 'Each issue wave uses a four-row control pipeline. Global config is retained per Tile; a fixed execute wave follows. A Tile that misses the required cycle faults.', source: 'rtl/vxm/lpu_vxm_control.sv · gen_local_wave / u_global_wave; rtl/vxm/lpu_vxm_slice.sv', tone: 'control', x: 500, y: 30, width: 420, drillId: `${base}:control` },
     { id: 'west', title: 'MEM West boundary', subtitle: '2 hemispheres × 4 Tiles × 32 Streams', detail: 'west_from_mem drives Tile input selection and the Stream Bridge bypass path.', source: 'rtl/vxm/lpu_vxm_slice.sv · west_from_mem_*', tone: 'boundary', x: 40, y: 280, width: 220, drillId: `${base}:ingress` },
     { id: 'external', title: 'External East input', subtitle: 'Independent bridge input', detail: 'External East words enter their local hemisphere bridge output cells unchanged. They are not the Tile ALU operand input.', source: 'rtl/vxm/lpu_vxm_stream_bridge.sv · external_east_*', tone: 'boundary', x: 40, y: 510, width: 220, drillId: `${base}:stream-bridge` },
@@ -104,7 +105,7 @@ function diagram(kind: FuKind, block: PhysicalFunctionalBlock, nodes: Map<string
     { id: 'east', title: 'MEM East boundary', subtitle: 'east_to_mem_*', detail: 'Bridge output returns to MEM East edge by hemisphere/tile/stream cell.', source: 'rtl/vxm/lpu_vxm_slice.sv · east_to_mem_*', tone: 'boundary', x: 1540, y: 385, width: 180, drillId: `${base}:egress` },
   ]
   const links: Link[] = [
-    { from: 'issue', to: 'control', label: '9 issue channels', detail: 'Eight local and one global config channel enter the control instance; formal cluster valid signals are presently tied off.', source: 'rtl/vxm/lpu_vxm_slice.sv · u_control; rtl/core/lpu_fu_subsystem_cluster.sv', tone: 'control' },
+    { from: 'issue', to: 'control', label: '9 issue channels', detail: 'Eight local and one global config channel enter the control instance; see the selected subsystem wrapper for the issue source.', source: 'rtl/vxm/lpu_vxm_slice.sv · u_control; rtl/core/lpu_fu_subsystem_cluster.sv', tone: 'control' },
     { from: 'external', to: 'bridge', label: 'external East', detail: 'Separate bridge input, not a Tile operand path.', source: 'rtl/vxm/lpu_vxm_stream_bridge.sv', tone: 'boundary' },
     { from: 'west', to: 'bridge', label: 'unconsumed pass', detail: 'West data that is not consumed crosses to the opposite hemisphere output cell.', source: 'rtl/vxm/lpu_vxm_stream_bridge.sv', tone: 'data' },
     { from: 'bridge', to: 'east', label: 'routed output', detail: 'External, pass-through and produced words share output cells with conflict detection.', source: 'rtl/vxm/lpu_vxm_stream_bridge.sv', tone: 'data' },
@@ -119,12 +120,33 @@ function diagram(kind: FuKind, block: PhysicalFunctionalBlock, nodes: Map<string
     links.push({ from: `lut-${tile}`, to: `tile-${tile}`, label: 'tagged response', detail: 'Synchronous LUT response returns to the requesting Tile and physical Stage.', source: 'rtl/vxm/lpu_vxm_slice.sv · tile_lut_response_*', tone: 'storage' })
     links.push({ from: `tile-${tile}`, to: 'bridge', label: 'produced result', detail: `Tile ${tile} output is mapped to bridge produced cells; a contested cell raises conflict.`, source: 'rtl/vxm/lpu_vxm_slice.sv · produced_valid / produced_data', tone: 'data' })
   }
-  return { cards, links, title: 'VXM · Architecture Overview', metrics: ['1 central Slice', '8 local + 1 global wave', `${tileCount} Tile execution`, `${tileCount * stages * lanes} ALU positions`, `${tileCount * 4 * lanes} logical LUT SRAMs`], note: '正式集群的 Local/Global issue 当前 tied off；Slice 内控制、执行、LUT 与 Stream Bridge 结构均已实例化。' }
+  return { cards, links, title: 'VXM · Architecture Overview', metrics: ['1 central Slice', '8 local + 1 global wave', `${tileCount} Tile execution`, `${tileCount * stages * lanes} ALU positions`, `${tileCount * 4 * lanes} logical LUT SRAMs`], note: '这里展示 Slice 内的控制、执行、LUT 和 Stream Bridge。顶层选用的包装及其 issue 接线见「RTL 实例」。' }
 }
 
 const colors: Record<Tone, string> = { control: '#8659bf', data: '#3678bf', storage: '#3f9375', compute: '#c48b20', boundary: '#6c88a6', caution: '#be5a56' }
 
-export default function FuArchitectureOverview({ kind, block, nodes, onNavigate, onSelectNode, onReady, onViewportChange }: Props) {
+export const fuFitOptions = { padding: .10, maxZoom: 1 }
+
+// React Flow handles initial fit/restore. Refit when the pane itself changes size,
+// e.g. after toggling a sidebar or entering fullscreen.
+function FitOnPaneResize() {
+  const flow = useReactFlow()
+  const width = useStore(s => s.width), height = useStore(s => s.height)
+  const last = useRef('')
+  useEffect(() => {
+    if (!width || !height) return
+    const size = width + ':' + height
+    const resized = !!last.current && last.current !== size
+    last.current = size
+    if (!resized) return
+    const frame = requestAnimationFrame(() => { void flow.fitView(fuFitOptions) })
+    return () => cancelAnimationFrame(frame)
+  }, [flow, width, height])
+  return null
+}
+
+export default function FuArchitectureOverview({ kind, block, nodes, onNavigate, onSelectNode, onReady, onViewportChange, savedViewport }: Props) {
+  const [initial] = useState(savedViewport)
   const content = useMemo(() => diagram(kind, block, nodes), [kind, block, nodes])
   const [selection, setSelection] = useState<{ title: string; detail: string; source: string; drillId?: string; subtitle?: string; from?: string; to?: string } | null>(null)
   const detailNode = selection?.drillId ? nodes.get(selection.drillId) : undefined
@@ -135,9 +157,9 @@ export default function FuArchitectureOverview({ kind, block, nodes, onNavigate,
     <header className="fu-overview-heading"><div><span>L2 · FUNCTIONAL ARCHITECTURE</span><h2>{content.title}</h2><p>{content.note}</p></div><div className="fu-overview-metrics">{content.metrics.map((metric) => <b key={metric}>{metric}</b>)}</div></header>
     <div className="fu-overview-body">
       <div className="fu-overview-flow" role="application" aria-label={`${kind.toUpperCase()} architecture diagram`}>
-        <ReactFlow nodes={cards} edges={edges} fitView fitViewOptions={{ padding: .12, maxZoom: 1 }} minZoom={.3} maxZoom={2} nodesDraggable={false} nodesConnectable={false} elementsSelectable panOnDrag zoomOnScroll onInit={onReady} onMoveEnd={(_, viewport) => onViewportChange(viewport)} onNodeClick={(_, node) => { const item = content.cards.find((card) => card.id === node.id); if (item) setSelection(item) }} onEdgeClick={(_, edge) => { const item = content.links[Number(edge.id.slice(5))]; if (item) setSelection({ title: item.label, detail: item.detail, source: item.source, from: content.cards.find((card) => card.id === item.from)?.title ?? item.from, to: content.cards.find((card) => card.id === item.to)?.title ?? item.to }) }}><Background gap={24} size={1} color="#d6e2ef" /></ReactFlow>
+        <ReactFlow nodes={cards} edges={edges} fitView={!initial} fitViewOptions={fuFitOptions} defaultViewport={initial} minZoom={.1} maxZoom={5} nodesDraggable={false} nodesConnectable={false} elementsSelectable panOnDrag zoomOnScroll={false} preventScrolling={false} zoomOnPinch zoomActivationKeyCode="Control" zoomOnDoubleClick={false} onInit={onReady} onMove={(_, viewport) => onViewportChange(viewport)} onNodeClick={(_, node) => { const item = content.cards.find((card) => card.id === node.id); if (item) setSelection(item) }} onEdgeClick={(_, edge) => { const item = content.links[Number(edge.id.slice(5))]; if (item) setSelection({ title: item.label, detail: item.detail, source: item.source, from: content.cards.find((card) => card.id === item.from)?.title ?? item.from, to: content.cards.find((card) => card.id === item.to)?.title ?? item.to }) }}><FitOnPaneResize/><Background gap={24} size={1} color="#d6e2ef" /></ReactFlow>
       </div>
-      <aside className="fu-overview-inspector"><span>INSPECTOR</span>{selection ? <><h3>{selection.title}</h3><p>{selection.detail}</p>{selection.from && <div><b>连接方向</b><code>{selection.from} → {selection.to}</code></div>}{selection.subtitle && <div><b>参数 / 规模</b><code>{selection.subtitle}</code></div>}{detailNode?.rtlModuleRefs.length ? <div><b>RTL 模块</b><code>{detailNode.rtlModuleRefs.join(' · ')}</code></div> : null}{detailNode?.rtlInstanceRefs.length ? <div><b>实例路径</b><code>{detailNode.rtlInstanceRefs.map((ref) => ref.rtlPath ?? ref.instanceSelector).join(' · ')}</code></div> : null}{detailNode?.parameterRefs.length ? <div><b>当前参数</b><code>{detailNode.parameterRefs.slice(0, 6).map((ref) => `${ref.name}=${ref.value ?? ref.expression}`).join(' · ')}</code></div> : null}{connected.length > 0 && <div><b>输入 / 输出接口</b><code>{connected.map((link) => `${content.cards.find((card) => card.id === link.from)?.title ?? link.from} → ${content.cards.find((card) => card.id === link.to)?.title ?? link.to}: ${link.label}`).join('； ')}</code></div>}<div><b>RTL 来源</b><code>{selection.source}</code></div>{selection.drillId && nodes.has(selection.drillId) && <button onClick={() => { onSelectNode(selection.drillId!); onNavigate(selection.drillId!) }}>进入详细视图 →</button>}</> : <><h3>选择模块或连接</h3><p>点击方框查看职责和 RTL 来源；点击箭头查看接口语义。拖动画布平移，使用顶部按钮缩放。</p></>}</aside>
+      <aside className="fu-overview-inspector"><span>INSPECTOR</span>{selection ? <><h3>{selection.title}</h3><p>{selection.detail}</p>{selection.from && <div><b>连接方向</b><code>{selection.from} → {selection.to}</code></div>}{selection.subtitle && <div><b>参数 / 规模</b><code>{selection.subtitle}</code></div>}{detailNode?.rtlModuleRefs.length ? <div><b>RTL 模块</b><code>{detailNode.rtlModuleRefs.join(' · ')}</code></div> : null}{detailNode?.rtlInstanceRefs.length ? <div><b>实例路径</b><code>{detailNode.rtlInstanceRefs.map((ref) => ref.rtlPath ?? ref.instanceSelector).join(' · ')}</code></div> : null}{detailNode?.parameterRefs.length ? <div><b>当前参数</b><code>{detailNode.parameterRefs.slice(0, 6).map((ref) => `${ref.name}=${ref.value ?? ref.expression}`).join(' · ')}</code></div> : null}{connected.length > 0 && <div><b>输入 / 输出接口</b><code>{connected.map((link) => `${content.cards.find((card) => card.id === link.from)?.title ?? link.from} → ${content.cards.find((card) => card.id === link.to)?.title ?? link.to}: ${link.label}`).join('； ')}</code></div>}<div><b>RTL 来源</b><code>{selection.source}</code></div>{selection.drillId && nodes.has(selection.drillId) && <button onClick={() => { onSelectNode(selection.drillId!); onNavigate(selection.drillId!) }}>进入详细视图 →</button>}</> : <><h3>选择模块或连接</h3><p>点击方框查看职责和 RTL 来源；点击箭头查看接口语义。滚轮翻页，拖动画布平移；Ctrl + 滚轮或顶部 ＋/− 缩放，FIT 显示全图。</p></>}</aside>
     </div>
   </section>
 }

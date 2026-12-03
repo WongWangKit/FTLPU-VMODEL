@@ -27,6 +27,7 @@ LPU RTL Explorer 是 LPU 硬件架构的交互式可视化工具。此副本拟�
 - 画布继续支持缩放、平移和 Fit；同类页面的下钻与返回行为保持一致。
 - Configuration 使用阵列和网格表达实际硬件组成，不以模糊倍数文本替代结构。
 - 更详细规则见 `docs/visualization-guidelines.md`。
+- 画静态硬件模块图时，先读 [RTL 框图约定与样例](docs/rtl-block-diagrams.md)，再用项目内的 [drawio skill](.agents/skills/drawio/SKILL.md) 输出可编辑图。此流程不更改网页或 Snapshot。
 
 ## 主要页面与代码
 
