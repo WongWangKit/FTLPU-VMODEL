@@ -8,7 +8,17 @@ module lpu_vxm_subsystem #(
 	input logic program_reset_i,
 	input logic run_i,
 	input logic [31:0] schedule_cycle_i,
-	input logic compat_issue_i,input logic [1:0] compat_op_i,input logic [89:0] compat_word_i,
+
+    input tri0 lut_config_valid_i,
+    input wire [1:0] lut_config_bank_i,
+    input wire [15:0] lut_config_input_min_i,
+    input wire [15:0] lut_config_segment_width_i,
+    input tri0 lut_write_valid_i,
+    input wire [1:0] lut_write_bank_i,
+    input wire [5:0] lut_write_address_i,
+    input wire [15:0] lut_write_k_i,
+    input wire [15:0] lut_write_b_i,
+    input wire [49:0] lut_write_log_i,
     output wire busy_o,
     input logic program_valid_i,
 	output logic program_ready_o,
@@ -36,7 +46,8 @@ module lpu_vxm_subsystem #(
 	logic [7:0] configured, queue_ready, queue_idle, queue_fault;
 	logic [7:0] load_ready, prime_ready, dispatch_valid, dispatch_ready;
 	logic [7:0] config_valid, config_pop;
-	logic [90:0] dispatch_config[8];
+	localparam integer CONFIG_BITS=7+15+32+4+1+32;
+	logic [CONFIG_BITS-1:0] dispatch_config[8];
 	logic [31:0] dispatch_cycle[8];
 	// Packed decoder output buses: every stage is a distinct, visible input to
 	// the shared command mux. Inactive/empty FIFO heads do not contribute phase.
@@ -81,7 +92,7 @@ module lpu_vxm_subsystem #(
 
 	// Every queue owns SRAM, prefetch, NOP cursor and absolute dispatch checks.
 	for(genvar queue = 0; queue < 8; queue++)begin : gen_queue
-		wire [90:0] config_head;assign dispatch_config[queue]=config_head;
+		wire [CONFIG_BITS-1:0] config_head;assign dispatch_config[queue]=config_head;
 		lpu_vxm_local_imem_frontend #(
 			.QUEUE_ID(queue),
 			.IMEM_DEPTH(IMEM_DEPTH)
@@ -115,7 +126,7 @@ module lpu_vxm_subsystem #(
 		// Capture the decoded record at the scheduler handshake. The next raw
 		// head may change as soon as dispatch is accepted.
 		lpu_fifo #(
-			.DATA_WIDTH(91),
+			.DATA_WIDTH(CONFIG_BITS),
 			.DEPTH(CONFIG_FIFO_DEPTH)
 		) u_config_fifo (
 			.clk_i,
@@ -193,27 +204,29 @@ module lpu_vxm_subsystem #(
 		.clk_i,
 		.rst_ni(local_rst_n),
 		.run_i(run_i && !fault_o),
-		.local_issue_valid_i((|configured)?({8{config_load && config_ready}} & config_active):({8{compat_issue_i && compat_op_i==0}} & compat_word_i[7:0])),
-		.local_issue_instruction_i((|configured)?config_local:compat_word_i[63:8]),
-		.global_issue_valid_i((|configured)?(config_load && config_ready):(compat_issue_i && compat_op_i==0 && compat_word_i[64])),
-		.global_issue_instruction_i((|configured)?config_global:compat_word_i[79:65]),
-		.sequential_i(|configured),.seq_config_ready_o(config_ready),
+
+        .local_issue_valid_i({8{config_load && config_ready}} & config_active),
+        .local_issue_instruction_i(config_local),
+        .global_issue_valid_i(config_load && config_ready),
+        .global_issue_instruction_i(config_global),
+        .sequential_i(1'b1),.seq_config_ready_o(config_ready),
 		.seq_execute_i(execute_valid && run_i && !fault_o),
 		.seq_execute_ready_o(execute_ready),
 		.seq_phase_i(repeat_phase),
 		.seq_immediate_valid_i(command_immediate_valid_q),
 		.seq_immediate_i(command_immediate_q),
 		.seq_idle_o(execution_idle),
-		.lut_config_valid_i(compat_issue_i && compat_op_i==1),
-		.lut_config_bank_i(compat_word_i[1:0]),
-		.lut_config_input_min_i(compat_word_i[17:2]),
-		.lut_config_segment_width_i(compat_word_i[33:18]),
-		.lut_write_valid_i(compat_issue_i && compat_op_i==2),
-		.lut_write_bank_i(compat_word_i[1:0]),
-		.lut_write_address_i(compat_word_i[7:2]),
-		.lut_write_k_i(compat_word_i[23:8]),
-		.lut_write_b_i(compat_word_i[39:24]),
-		.lut_write_log_i(compat_word_i[89:40]),
+
+        .lut_config_valid_i,
+        .lut_config_bank_i,
+        .lut_config_input_min_i,
+        .lut_config_segment_width_i,
+        .lut_write_valid_i,
+        .lut_write_bank_i,
+        .lut_write_address_i,
+        .lut_write_k_i,
+        .lut_write_b_i,
+        .lut_write_log_i,
 		.west_from_mem_valid_i,
 		.west_from_mem_data_i,
 		.external_east_valid_i,

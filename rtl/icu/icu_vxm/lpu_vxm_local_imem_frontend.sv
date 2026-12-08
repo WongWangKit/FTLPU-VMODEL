@@ -26,7 +26,9 @@ module lpu_vxm_local_imem_frontend #(
 	output logic idle_o,
 	output logic fault_o
 );
-	localparam integer CW = $clog2(IMEM_DEPTH+1);
+	// The issue record excludes ISA framing. Only the context FIFO adds a 32-bit deadline.
+    localparam integer ISA_BITS=96, CONFIG_BITS=$bits(issue_config_o);
+    localparam integer CW = $clog2(IMEM_DEPTH+1);
 	logic configured_q, sealed_q, primed_q, fetch_started_q, decoded_q;
 	logic [AW-1:0] base_q;
 	logic [17:0] next_address_q;
@@ -36,17 +38,17 @@ module lpu_vxm_local_imem_frontend #(
 	logic imem_load_ready, imem_idle, imem_fault;
 	logic req_valid, req_ready, req_last, rsp_valid, rsp_ready, rsp_last;
 	logic [AW-1:0] req_address;
-	logic [95:0] rsp_data, fetch_word;
+	logic [ISA_BITS-1:0] rsp_data, fetch_word;
 	logic fetch_start_ready, fetch_valid, fetch_ready, fetch_last, fetch_fault;
 	logic word_valid, word_ready, word_last;
-	logic [95:0] word_data;
+	logic [ISA_BITS-1:0] word_data;
 	logic legal, supported, nop;
 	logic [29:0] nop_cycles;
 	logic context_ready, context_valid;
-	logic [122:0] context_data;
+	logic [32+CONFIG_BITS-1:0] context_data;
     wire [6:0] decoded_local;wire [14:0] decoded_global;wire [31:0] decoded_count,decoded_imm;
     wire [3:0] decoded_phase;wire decoded_iv;
-    wire [90:0] decoded={decoded_local,decoded_global,decoded_count,decoded_phase,decoded_iv,decoded_imm};
+    wire [CONFIG_BITS-1:0] decoded={decoded_local,decoded_global,decoded_count,decoded_phase,decoded_iv,decoded_imm};
 	logic load_fire, prime_fire, load_bad, prime_bad, decode_fire;
 	logic protocol_fault_q;
 
@@ -70,7 +72,7 @@ module lpu_vxm_local_imem_frontend #(
 
 	// Reuse the proven MEM two-cycle SRAM response/credit and Fetch mechanisms.
 	lpu_mem_local_imem #(
-		.WORD_WIDTH(96),
+		.WORD_WIDTH(ISA_BITS),
 		.DEPTH(IMEM_DEPTH),
 		.ADDRESS_WIDTH(AW)
 	) u_imem (
@@ -80,7 +82,7 @@ module lpu_vxm_local_imem_frontend #(
 		.load_valid_i(load_fire && !load_bad),
 		.load_ready_o(imem_load_ready),
 		.load_address_i(load_address_i[AW-1:0]),
-		.load_data_i(load_data_i[95:0]),
+		.load_data_i(load_data_i[ISA_BITS-1:0]),
 		.imem_read_req_valid_i(req_valid),
 		.imem_read_req_ready_o(req_ready),
 		.imem_read_req_address_i(req_address),
@@ -97,7 +99,7 @@ module lpu_vxm_local_imem_frontend #(
 	lpu_mem_imem_fetch #(
 		.IMEM_DEPTH(IMEM_DEPTH),
 		.ADDRESS_WIDTH(AW),
-		.WORD_WIDTH(96)
+		.WORD_WIDTH(ISA_BITS)
 	) u_fetch (
 		.clk_i,
 		.rst_ni,
@@ -124,7 +126,7 @@ module lpu_vxm_local_imem_frontend #(
 	);
 
 	lpu_fifo #(
-		.DATA_WIDTH(97),
+		.DATA_WIDTH(1+ISA_BITS),
 		.DEPTH(4)
 	) u_word_fifo (
 		.clk_i,
@@ -157,7 +159,7 @@ module lpu_vxm_local_imem_frontend #(
 	// A sequential Context is one validated native configuration plus its dispatch
 	// cycle. NOP advances this queue's cursor; repeat is owned by the FU.
 	lpu_fifo #(
-		.DATA_WIDTH(123),
+		.DATA_WIDTH(32+CONFIG_BITS),
 		.DEPTH(CONTEXT_DEPTH)
 	) u_context_fifo (
 		.clk_i,

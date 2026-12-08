@@ -29,10 +29,10 @@ module peer_pair_system_tb #(parameter integer V=32,ROWS=8192);
   function automatic logic [63:0] gold(int t);
     for(int j=0;j<8;j++)gold[8*j+:8]=8'(5+11*(8*t+j));
   endfunction
-  `define A_WAVE a.dut.u_fu_subsystems.gen_hemisphere[0].u_mem_subsystem.u_mem_wave
-  `define B_WAVE b.dut.u_fu_subsystems.gen_hemisphere[0].u_mem_subsystem.u_mem_wave
+  `define A_WAVE a.dut.gen_hemisphere[0].u_half.u_mem_subsystem.u_mem_wave
+  `define B_WAVE b.dut.gen_hemisphere[0].u_half.u_mem_subsystem.u_mem_wave
   for(genvar k=0;k<T;k++)begin:g_tile
-    `define B_LEAF b.dut.u_fu_subsystems.gen_hemisphere[0].u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[0].u_slice.gen_bank[0].u_logical_bank.gen_leaf[k].u_leaf
+    `define B_LEAF b.dut.gen_hemisphere[0].u_half.u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[0].u_slice.gen_bank[0].u_logical_bank.gen_leaf[k].u_leaf
     always @(posedge clk)if(a.rst_ni && b.rst_ni && !reverse_case)begin
       if(a.dut.ip_busy && `A_WAVE.east_valid[k*32+31])begin
         if(`A_WAVE.east_data[(k*32+31)*64+:64]!==gold(k))$fatal(1,"A E31 tile bytes");
@@ -106,7 +106,7 @@ module peer_pair_system_tb #(parameter integer V=32,ROWS=8192);
   int rev_words_a=0,rev_words_b=0,rev_w=0,rev_tx=0,rev_cr=0,rev_rx=0,rev_e=0;
   int rev_last=-1,rev_first=-1;bit [T-1:0] rev_writes=0,rev_reads=0;
   for(genvar k=0;k<T;k++)begin:g_rev
-    `define ARX a.dut.u_fu_subsystems.gen_hemisphere[0].u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[0].u_slice.gen_bank[0].u_logical_bank.gen_leaf[k].u_leaf
+    `define ARX a.dut.gen_hemisphere[0].u_half.u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[0].u_slice.gen_bank[0].u_logical_bank.gen_leaf[k].u_leaf
     always @(posedge clk)if(reverse_case && a.dut.ip_busy && `ARX.cmd_valid_i)begin
       if(`ARX.cmd_row_i!=4)$fatal;
       if(`ARX.cmd_opcode_i==1)begin
@@ -130,7 +130,7 @@ module peer_pair_system_tb #(parameter integer V=32,ROWS=8192);
     if(b.dut.u_peer_subsystem.g_peer.u_program.load_i && b.dut.u_peer_subsystem.g_peer.u_program.control_i==0)begin
       rev_words_b++;$display("IMEM B q=%0d pc=%0d word=%h",b.dut.u_peer_subsystem.g_peer.u_program.queue_i,b.dut.u_peer_subsystem.g_peer.u_program.address_i,b.dut.u_peer_subsystem.g_peer.u_program.word_i);
     end
-    if(b.dut.ip_busy)for(int k=0;k<T;k++)if(b.dut.u_fu_subsystems.gen_hemisphere[0].u_mem_subsystem.u_mem_wave.east_valid[32*k+31])
+    if(b.dut.ip_busy)for(int k=0;k<T;k++)if(b.dut.gen_hemisphere[0].u_half.u_mem_subsystem.u_mem_wave.east_valid[32*k+31])
       rev_e++;
     if(b.dut.peer_program_retired_o[0] !== (bv && ar))$fatal(1,"reverse handshake");
     if(bv && ar)begin
@@ -139,8 +139,8 @@ module peer_pair_system_tb #(parameter integer V=32,ROWS=8192);
       pending_credit<=1;rev_tx++;$display("EV edge=%0d name=B_TX_retire",e);
     end
     if(a.pcredit)begin if(!pending_credit)$fatal;pending_credit<=0;rev_cr++;$display("EV edge=%0d name=A_RX_credit",e);end
-    if(a.dut.ip_busy && |a.dut.u_fu_subsystems.gen_hemisphere[0].u_mem_subsystem.u_mem_wave.west_valid)begin
-      if(a.dut.u_fu_subsystems.gen_hemisphere[0].u_mem_subsystem.u_mem_wave.west_valid!==((T*32)'(1)<<(32*rev_w+19)))$fatal;
+    if(a.dut.ip_busy && |a.dut.gen_hemisphere[0].u_half.u_mem_subsystem.u_mem_wave.west_valid)begin
+      if(a.dut.gen_hemisphere[0].u_half.u_mem_subsystem.u_mem_wave.west_valid!==((T*32)'(1)<<(32*rev_w+19)))$fatal;
       rev_w++;
     end
     if(a.dut.peer_program_retired_o!=0)begin

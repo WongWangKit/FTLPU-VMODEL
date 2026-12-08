@@ -5,7 +5,7 @@ module lpu_mxm_native_stream #(parameter T=4)(
  input wire [5*128-1:0] payload_i,output wire [4:0] enqueue_ready_o,launch_ready_o,
  input wire [T*32-1:0] east_valid_i,west_valid_i,input wire [T*32*64-1:0] east_data_i,west_data_i,
  output logic [T*32-1:0] east_valid_o,west_valid_o,output logic [T*32*64-1:0] east_data_o,west_data_o,
- output wire fault_o,output logic conflict_o,output wire busy_o);
+ output wire fault_o,output logic conflict_o,output wire busy_o,tail_busy_o);
  wire [T-1:0] cv,rv,bf,lv,pv,dv;
  wire [7*T-1:0] cmd; wire [T*256-1:0] result;
  wire [T*256-1:0] wvalid,wconsume;wire [T*128-1:0] activation;
@@ -53,20 +53,22 @@ module lpu_mxm_native_stream #(parameter T=4)(
      end
    end
  end
- // Account for issued work until the last row/column reaches its actual endpoint.
- wire load_finished=lv[T-1] && (load_word[2*(T-1)] || load_index[(T-1)*16+:16]==T*8-1);
- wire [3:0] front_finished={returned[T-1],dv[T-1],pv[T-1],load_finished};
- wire [3*T-1:0] back_finished={rv,bank_write};
- logic [15:0] outstanding;
- always_ff @(posedge clk_i or negedge rst_ni)
-   if(!rst_ni)outstanding<=0;
-   else outstanding<=outstanding+$countones(launch_i[3:0])+(launch_i[4]?T:0)
-                               -$countones(front_finished)-$countones(back_finished);
- // Last dequant beat still crosses the D stages and up to T-1 horizontal links.
- localparam DQ_TAIL=lpu_mxm_config_pkg::WEIGHT_DEQUANT_STAGES+T-1;
- logic [DQ_TAIL-1:0] weight_tail;
- always_ff @(posedge clk_i or negedge rst_ni)
-   if(!rst_ni)weight_tail<='0;
-   else weight_tail<={weight_tail[DQ_TAIL-2:0],dv[T-1]};
- assign busy_o=outstanding!=0 || (|weight_tail) || (|launch_i);
+  // Account for issued work until the last row/column reaches its actual endpoint.
+  wire [4:0] accepted = launch_i & enqueue_ready_o & launch_ready_o;
+  wire load_finished=lv[T-1] && (load_word[2*(T-1)] || load_index[(T-1)*16+:16]==T*8-1);
+  wire [3:0] front_finished={returned[T-1],dv[T-1],pv[T-1],load_finished};
+  wire [3*T-1:0] back_finished={rv,bank_write};
+  logic [15:0] outstanding;
+  always_ff @(posedge clk_i or negedge rst_ni)
+    if(!rst_ni)outstanding<=0;
+    else outstanding<=outstanding+$countones(accepted[3:0])+(accepted[4]?T:0)
+                                -$countones(front_finished)-$countones(back_finished);
+  // Last dequant beat still crosses the D stages and up to T-1 horizontal links.
+  localparam DQ_TAIL=lpu_mxm_config_pkg::WEIGHT_DEQUANT_STAGES+T-1;
+  logic [DQ_TAIL-1:0] weight_tail;
+  always_ff @(posedge clk_i or negedge rst_ni)
+    if(!rst_ni)weight_tail<='0;
+    else weight_tail<={weight_tail[DQ_TAIL-2:0],dv[T-1]};
+  assign tail_busy_o=outstanding!=0 || (|weight_tail);
+  assign busy_o=tail_busy_o || (|accepted);
 endmodule

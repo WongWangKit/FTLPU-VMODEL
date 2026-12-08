@@ -1,7 +1,7 @@
 `timescale 1ns/1ps
-// Broadcast scope at the Loader/cluster boundary. Only the west channel is
+// Broadcast scope at the Loader/hemisphere boundary. Only the west channel is
 // delayed, then its strobe is corrupted in the negative attempt. Both SRAM
-// write strobes and both commit returns come from the production cluster.
+// write strobes and both commit returns come from the production hemispheres.
 module unified_skew_commit_tb;
  import lpu_program_load_pkg::*;
  bit clk,rst,abort,cv,sv,rv,allow,bad;always #5 clk=!clk;
@@ -27,21 +27,34 @@ module unified_skew_commit_tb;
  .west_commit_valid_i(ack[1]),.west_commit_ready_o(accept[1]),.west_commit_error_i(err[1]),
  .weight_load_done_i(1'b1),.all_frontends_ready_i(1'b0),.instruction_load_done_o(done),.program_start_o(start),
  .generated_word_count_o(generated),.committed_word_count_o(committed),.error_o(lf));
- lpu_fu_subsystem_cluster #(.MEM_DEPTH_ROWS(lpu_pkg::bank_rows_for_tiles(4)),.LEGACY_VECTOR_ARRAY(0),
- .MEM_IMEM_DEPTH(lpu_pkg::dma_mixed_mem_imem_depth(32)),.MXM_IMEM_DEPTH(lpu_pkg::dma_mixed_mxm_imem_depth(32))) cluster(
- .clk_i(clk),.rst_ni(rst),.program_reset_i(abort),.discard_partial_sums_i(1'b0),.segment_retired_i(1'b0),
- .dma_req_i(1'b0),.dma_write_i(1'b0),.dma_hem_i(1'b0),.dma_bank_i('0),.dma_stream_i('0),.dma_row_i('0),.dma_wdata_i('0),
- .endpoint_load_valid_i({v[1]&&allow,v[0]}),.endpoint_load_ready_o(r),.endpoint_load_control_i(ctl),.endpoint_load_data_i(data),
- .endpoint_load_strb_i({bad?4'b1011:strb[7:4],strb[3:0]}),.endpoint_load_target_kind_i(kind),
- .endpoint_load_queue_id_i(idx),.endpoint_load_imem_address_i(dest),.endpoint_load_last_i(last),
- .endpoint_commit_valid_o(ack),.endpoint_commit_ready_i(accept),.endpoint_commit_error_o(err),
- .program_start_i(1'b0),.frontend_fault_o(ff),.mem_east_edge_valid_i('0),.mem_west_edge_valid_i('0));
+ wire [1:0] half_fe_fault, half_route_error, half_relay_fault, half_mem_error;
+ wire [6:0] physical_writes[2];
+ for(genvar h=0;h<2;h++) begin : gen_hemisphere
+   lpu_hemisphere #(.H(h),.MEM_DEPTH_ROWS(lpu_pkg::bank_rows_for_tiles(4)),
+     .MEM_IMEM_DEPTH(lpu_pkg::dma_mixed_mem_imem_depth(32)),.MXM_IMEM_DEPTH(lpu_pkg::dma_mixed_mxm_imem_depth(32))) u_half(
+     .clk_i(clk),.rst_ni(rst),.program_reset_i(abort),.discard_partial_sums_i(1'b0),
+     .execution_run(1'b0),.datapath_enabled_q(1'b0),.schedule_cycle_q('0),
+     .dma_req_i(1'b0),.dma_write_i(1'b0),.dma_bank_i('0),.dma_stream_i('0),.dma_row_i('0),.dma_wdata_i('0),
+     .endpoint_load_valid_i(v[h] && (h==0 || allow)),.endpoint_load_ready_o(r[h]),.endpoint_load_control_i(ctl[h]),
+     .endpoint_load_data_i(data[128*h+:128]),.endpoint_load_strb_i(h==1 && bad ? 4'b1011 : strb[4*h+:4]),
+     .endpoint_load_target_kind_i(kind[4*h+:4]),.endpoint_load_queue_id_i(idx[8*h+:8]),
+     .endpoint_load_imem_address_i(dest[17*h+:17]),.endpoint_load_last_i(last[h]),
+     .endpoint_commit_valid_o(ack[h]),.endpoint_commit_ready_i(accept[h]),.endpoint_commit_error_o(err[h]),
+     .mem_active_i('0),.mem_enable_i('0),.mem_cycle_i('0),.mxm_active_i('0),.mxm_enable_i('0),.mxm_cycle_i('0),
+     .raw_sink_ready(1'b0),.vxm_to_mem_east_valid('0),.mem_west_edge_valid_i('0),
+     .half_frontend_fault_o(half_fe_fault[h]),.half_route_error_o(half_route_error[h]),
+     .half_relay_fault_o(half_relay_fault[h]),.half_mem_program_error_o(half_mem_error[h]));
+   assign physical_writes[h]=u_half.phys;
+ end
+ lpu_execution_control control(.clk_i(clk),.rst_ni(rst),.program_reset_i(abort),.program_start_i(1'b0),
+     .half_frontend_fault(half_fe_fault),.half_route_error,.half_relay_fault,.half_mem_program_error(half_mem_error),
+     .raw_fault(1'b0),.compat_fault(1'b0),.qctl_fault_o(1'b0),.frontend_fault_o(ff));
  int writes[2],acks[2],requests,edge_no;
  always @(posedge clk) if(rst && !abort)begin
   edge_no++;
   if(req)begin if(addr!=64'h8020 || len!=12)$fatal(1,"bad packet");requests++;rid=id;end
   for(int h=0;h<2;h++)begin
-   if(|cluster.phys[h])begin writes[h]+=cluster.phys[h];$display("COMMIT_TRACE edge=%0d h=%0d phys=%0d",edge_no,h,cluster.phys[h]);end
+   if(|physical_writes[h])begin writes[h]+=physical_writes[h];$display("COMMIT_TRACE edge=%0d h=%0d phys=%0d",edge_no,h,physical_writes[h]);end
    if(ack[h]&&accept[h])begin if(err[h])$fatal(1,"unexpected completion");acks[h]++;$display("COMMIT_TRACE edge=%0d h=%0d ack",edge_no,h);end
   end
   if(start || lf || (!$isunknown(done) && done && (ff || !allow)))$fatal(1,"early success or Loader fault");

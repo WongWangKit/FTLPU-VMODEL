@@ -1,6 +1,7 @@
 // Product transport: lpu peer subsystem.
 `timescale 1ns/1ps
 module lpu_peer_subsystem #(
+    parameter bit RING_ONLY=0,
     parameter bit ENABLE_PEER = 1'b0,
     parameter integer T = 4,
     parameter integer W = 256,
@@ -113,7 +114,7 @@ module lpu_peer_subsystem #(
       assign peer_rx_credit_o=ip_busy?ip_credit:host_credit;
       lpu_peer_program #(.W(W),.ROWS(NATIVE_MEM_ROWS),.BANKS(2*ACTIVE_MEM_COLUMNS)) u_program(
         .clk_i,.rst_ni,.clear_i(program_reload_ack_o),.halt_i(cancel_transport || program_fault_o),
-        .load_i(endpoint_load_valid[0] && endpoint_load_ready[0] &&
+        .load_i(!RING_ONLY && endpoint_load_valid[0] && endpoint_load_ready[0] &&
                 endpoint_load_target_kind[3:0]==lpu_program_load_pkg::PROGRAM_PEER_IMEM),
         .control_i(endpoint_load_control[0]),.queue_i(endpoint_load_queue_id[7:0]),
         .word_i(endpoint_load_data[95:0]),.last_i(endpoint_load_last[0]),
@@ -127,7 +128,7 @@ module lpu_peer_subsystem #(
       if(T!=2 && T!=4) initial $fatal(1,"decoded Peer validated geometry is T=2 or T=4");
       lpu_peer_native_port #(.W(W)) u_peer(.clk_i,.rst_ni,.permit_i(permit),
         .layout_ok_i(peer_bank_i<2*ACTIVE_MEM_COLUMNS && peer_row_i<NATIVE_MEM_ROWS),
-        .abort_i(cancel_transport || program_fault_o || (program_cancel_valid_i && program_cancel_ready_o)),
+        .abort_i(!RING_ONLY && (cancel_transport || program_fault_o || (program_cancel_valid_i && program_cancel_ready_o))),
         .cmd_valid_i(peer_cmd_valid_i),.send_i(peer_send_i),.hem_i(peer_hem_i),
         .bank_i(peer_bank_i),.row_i(peer_row_i),.lane_i(peer_lane_i),.sr_i(peer_sr_i),
         .ready_o(peer_cmd_ready_o),.busy_o(host_busy),.result_o(peer_result_o),

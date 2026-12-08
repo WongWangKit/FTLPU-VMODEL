@@ -1,3 +1,4 @@
+import { manualMode, frozenSourceNotice } from '../edition'
 import { useEffect, useMemo, useState } from 'react'
 import { buildHardwareQuickSpec } from '../lib/hardware-spec'
 import type { ArchitectureDrillInterface, ArchitectureDrillNode, ModuleDefinition, PhysicalFunctionalBlock, PhysicalInterface, RawConnection } from '../types'
@@ -29,6 +30,7 @@ function SourceViewer({ file, line }: { file: string; line: number | null }) {
   useEffect(() => {
     const controller = new AbortController()
     setSource(null); setError('')
+    if (manualMode) { setError(frozenSourceNotice); return }
     fetch(`/api/source?file=${encodeURIComponent(file)}&line=${line ?? 1}`, { signal: controller.signal })
       .then(async (response) => { if (!response.ok) throw new Error((await response.json()).error ?? '无法读取源码'); return response.json() })
       .then(setSource)

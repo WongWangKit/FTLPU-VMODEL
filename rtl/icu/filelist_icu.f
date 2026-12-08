@@ -30,6 +30,7 @@ rtl/icu/icu_mxm/lpu_mxm_local_imem.sv
 rtl/icu/icu_mxm/lpu_mxm_imem_fetch.sv
 rtl/icu/icu_mxm/lpu_mxm_macro_decoder_core.sv
 rtl/icu/icu_mxm/lpu_mxm_macro_scheduler_core.sv
+rtl/program_load/lpu_program_prime_window.sv
 rtl/icu/icu_mxm/lpu_mxm_macro_frontend.sv
 rtl/icu/icu_mxm/lpu_mxm_local_imem_frontend.sv
 rtl/icu/icu_mxm/lpu_mxm_subsystem.sv

@@ -37,6 +37,15 @@ done < "$repo_dir/sim/filelist.f"
 vcs_test() {
   local top=$1
   local name=$2
+  local -a mxm_test_sources=()
+  case "$top" in
+    lpu_mxm_fault_tb|lpu_mxm_weight_stream_tb|lpu_mxm_vector_overlap_tb|lpu_mxm_acc_bank_replay_tb)
+      while IFS= read -r unit; do
+        [[ -z "$unit" ]] || mxm_test_sources+=("$repo_dir/$unit")
+      done < "$repo_dir/sim/filelist_mxm_unit_only.f"
+      mxm_test_sources+=("$repo_dir/sim/tb/$top.sv")
+      ;;
+  esac
   local test_dir="$vcs_build_dir/$name"
   mkdir -p "$test_dir"
   ln -sfn "$repo_dir/sim" "$test_dir/sim"
@@ -44,7 +53,7 @@ vcs_test() {
     cd "$test_dir"
     vcs_compile -full64 -sverilog -timescale=1ns/1ps \
       -LDFLAGS -Wl,--no-as-needed \
-      -top "$top" "${source_files[@]}" \
+      -top "$top" "${source_files[@]}" "${mxm_test_sources[@]}" \
       -o "$test_dir/simv" -Mdir="$test_dir/csrc"
     "$test_dir/simv"
   )

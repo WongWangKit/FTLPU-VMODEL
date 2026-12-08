@@ -30,6 +30,7 @@ interface Link {
 }
 interface Props {
   kind: FuKind
+  fifoSxm: boolean
   block: PhysicalFunctionalBlock
   nodes: Map<string, ArchitectureDrillNode>
   onNavigate: (id: string) => void
@@ -44,7 +45,7 @@ function numberOf(node: ArchitectureDrillNode | undefined, name: string, fallbac
   return typeof value === 'number' ? value : fallback
 }
 
-function diagram(kind: FuKind, block: PhysicalFunctionalBlock, nodes: Map<string, ArchitectureDrillNode>): { cards: Card[]; links: Link[]; title: string; metrics: string[]; note: string } {
+function diagram(kind: FuKind, block: PhysicalFunctionalBlock, nodes: Map<string, ArchitectureDrillNode>, fifoSxm: boolean): { cards: Card[]; links: Link[]; title: string; metrics: string[]; note: string } {
   if (kind === 'mem') {
     const base = `arch:${block.regionId}:mem`
     const execution = nodes.get(`${base}:execution`)
@@ -72,6 +73,19 @@ function diagram(kind: FuKind, block: PhysicalFunctionalBlock, nodes: Map<string
     ]
     return { cards, links, title: 'MEM · Architecture Overview', metrics: [`2 hemispheres`, `${groups} groups / hemisphere`, `${banks} banks / hemisphere`, `${leaves} leaves / hemisphere`, `${boundaries} boundaries`], note: '当前默认 USE_NATIVE_MEM=1；旧的 47-bit Column / Tile Slice 与物理 SRAM Macro 路径均为可选分支。当前顶层没有独立 Host SRAM 直通接口。' }
   }
+  if (kind === 'sxm' && fifoSxm) {
+    const half = 'rtl/core/lpu_hemisphere.sv'
+    const exec = 'rtl/sxm/lpu_sxm_fifo_execution.sv'
+    const cards: Card[] = [
+      { id:'relay', title:'本侧 Relay 链尾', subtitle:'u_half.u_relay', detail:'目标 5/6 在链尾转到 T/P 队列；MEM bank 写入在中间级分出。', source:half, tone:'control', x:40,y:170 },
+      { id:'t', title:'T 队列', subtitle:'Macro96 · 目标 5', detail:'本地 iMEM 经 PRIME 准备，按逻辑周期发射全幅或局部转置。', source:'rtl/icu/icu_sxm/lpu_sxm_fifo_frontend.sv', tone:'storage',x:410,y:30 },
+      { id:'p', title:'P 队列', subtitle:'Macro96 · 目标 6', detail:'发射整段旋转，保留段内八个字节的顺序。', source:'rtl/icu/icu_sxm/lpu_sxm_fifo_frontend.sv', tone:'storage',x:410,y:335 },
+      { id:'core',title:'FIFO 执行核', subtitle:'gen_sxm_execution.u_sxm_fifo',detail:'接受两条队列的操作数，选流、转置或旋转后在规定相位返回。', source:exec,tone:'compute',x:785,y:170 },
+      { id:'sr', title:'双向 SR 边界', subtitle:'MEM ↔ SXM ↔ MXM',detail:'边界选择与消费源流，将结果注入目的流；MEM 对角读写由 MEM 执行。', source:'rtl/sxm/lpu_sxm_stream_boundary.sv',tone:'data',x:1160,y:170 },
+    ]
+    const links: Link[] = [['relay','t','WRITE / PRIME'],['relay','p','WRITE / PRIME'],['t','core','trans'],['p','core','rotate'],['core','sr','select / consume / write']].map(([from,to,label])=>({from,to,label,detail:label,source:from==='core'?exec:half,tone:from==='core'?'data':'control'}))
+    return {cards,links,title:'SXM · 半球 FIFO 执行路径',metrics:['每半球 1 个执行核','每侧 2 个 96 位前端'],note:'展示当前扫描到的 FIFO 实例。旧 Triangle/WriteTap 不在此产品分支上。'}
+  }
   if (kind === 'sxm') {
     const base = `arch:${block.regionId}:sxm`
     const cards: Card[] = [
@@ -97,7 +111,7 @@ function diagram(kind: FuKind, block: PhysicalFunctionalBlock, nodes: Map<string
   const stages = numberOf(tileNode, 'STAGES', 16)
   const lanes = numberOf(tileNode, 'LANES', 8)
   const cards: Card[] = [
-    { id: 'issue', title: 'ICU / resident issue', subtitle: '8 local widths 6/5/7/6/7/5/7/6 + 15-bit global', detail: 'Eight heterogeneous local words and one global config word feed VXM Control. This diagram shows the internal slice contract; the active subsystem wrapper provides its bindings.', source: 'rtl/core/lpu_pkg.sv · vxm_local_instruction_width; rtl/core/lpu_fu_subsystem_cluster.sv · u_vxm_subsystem', tone: 'control', x: 40, y: 30, width: 380, drillId: `${base}:issue`, chips: Array.from({ length: 8 }, (_, i) => `Q${i}`) },
+    { id: 'issue', title: 'ICU / resident issue', subtitle: '8 local widths 6/5/7/6/7/5/7/6 + 15-bit global', detail: 'Eight heterogeneous local words and one global config word feed VXM Control. This diagram shows the internal slice contract; the active subsystem wrapper provides its bindings.', source: 'rtl/core/lpu_pkg.sv · vxm_local_instruction_width; rtl/icu/icu_vxm/lpu_vxm_subsystem.sv · u_execution', tone: 'control', x: 40, y: 30, width: 380, drillId: `${base}:issue`, chips: Array.from({ length: 8 }, (_, i) => `Q${i}`) },
     { id: 'control', title: 'VXM Control', subtitle: '8 local waves + 1 global wave · 4 rows', detail: 'Each issue wave uses a four-row control pipeline. Global config is retained per Tile; a fixed execute wave follows. A Tile that misses the required cycle faults.', source: 'rtl/vxm/lpu_vxm_control.sv · gen_local_wave / u_global_wave; rtl/vxm/lpu_vxm_slice.sv', tone: 'control', x: 500, y: 30, width: 420, drillId: `${base}:control` },
     { id: 'west', title: 'MEM West boundary', subtitle: '2 hemispheres × 4 Tiles × 32 Streams', detail: 'west_from_mem drives Tile input selection and the Stream Bridge bypass path.', source: 'rtl/vxm/lpu_vxm_slice.sv · west_from_mem_*', tone: 'boundary', x: 40, y: 280, width: 220, drillId: `${base}:ingress` },
     { id: 'external', title: 'External East input', subtitle: 'Independent bridge input', detail: 'External East words enter their local hemisphere bridge output cells unchanged. They are not the Tile ALU operand input.', source: 'rtl/vxm/lpu_vxm_stream_bridge.sv · external_east_*', tone: 'boundary', x: 40, y: 510, width: 220, drillId: `${base}:stream-bridge` },
@@ -105,7 +119,7 @@ function diagram(kind: FuKind, block: PhysicalFunctionalBlock, nodes: Map<string
     { id: 'east', title: 'MEM East boundary', subtitle: 'east_to_mem_*', detail: 'Bridge output returns to MEM East edge by hemisphere/tile/stream cell.', source: 'rtl/vxm/lpu_vxm_slice.sv · east_to_mem_*', tone: 'boundary', x: 1540, y: 385, width: 180, drillId: `${base}:egress` },
   ]
   const links: Link[] = [
-    { from: 'issue', to: 'control', label: '9 issue channels', detail: 'Eight local and one global config channel enter the control instance; see the selected subsystem wrapper for the issue source.', source: 'rtl/vxm/lpu_vxm_slice.sv · u_control; rtl/core/lpu_fu_subsystem_cluster.sv', tone: 'control' },
+    { from: 'issue', to: 'control', label: '9 issue channels', detail: 'Eight local and one global config channel enter the control instance; see the selected subsystem wrapper for the issue source.', source: 'rtl/vxm/lpu_vxm_slice.sv · u_control; rtl/icu/icu_vxm/lpu_vxm_subsystem.sv', tone: 'control' },
     { from: 'external', to: 'bridge', label: 'external East', detail: 'Separate bridge input, not a Tile operand path.', source: 'rtl/vxm/lpu_vxm_stream_bridge.sv', tone: 'boundary' },
     { from: 'west', to: 'bridge', label: 'unconsumed pass', detail: 'West data that is not consumed crosses to the opposite hemisphere output cell.', source: 'rtl/vxm/lpu_vxm_stream_bridge.sv', tone: 'data' },
     { from: 'bridge', to: 'east', label: 'routed output', detail: 'External, pass-through and produced words share output cells with conflict detection.', source: 'rtl/vxm/lpu_vxm_stream_bridge.sv', tone: 'data' },
@@ -145,9 +159,9 @@ function FitOnPaneResize() {
   return null
 }
 
-export default function FuArchitectureOverview({ kind, block, nodes, onNavigate, onSelectNode, onReady, onViewportChange, savedViewport }: Props) {
+export default function FuArchitectureOverview({ kind, fifoSxm, block, nodes, onNavigate, onSelectNode, onReady, onViewportChange, savedViewport }: Props) {
   const [initial] = useState(savedViewport)
-  const content = useMemo(() => diagram(kind, block, nodes), [kind, block, nodes])
+  const content = useMemo(() => diagram(kind, block, nodes, fifoSxm), [kind, block, nodes, fifoSxm])
   const [selection, setSelection] = useState<{ title: string; detail: string; source: string; drillId?: string; subtitle?: string; from?: string; to?: string } | null>(null)
   const detailNode = selection?.drillId ? nodes.get(selection.drillId) : undefined
   const connected = selection && !selection.from ? content.links.filter((link) => link.from === content.cards.find((card) => card.title === selection.title)?.id || link.to === content.cards.find((card) => card.title === selection.title)?.id) : []

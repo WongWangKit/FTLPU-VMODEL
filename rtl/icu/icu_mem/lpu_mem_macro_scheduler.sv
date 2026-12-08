@@ -1,5 +1,6 @@
 module lpu_mem_macro_scheduler #(
-	parameter integer ACTIVE_CONTEXTS = 4
+	parameter integer ACTIVE_CONTEXTS = 4,
+	parameter integer PACKED_MEM_ROW_BITS = 13
 ) (
 	input  logic        clk_i,
 	input  logic        rst_ni,
@@ -40,7 +41,7 @@ module lpu_mem_macro_scheduler #(
 	localparam logic signed [64:0] MIN_CONTEXT_STEP = -65'sd8192;
 	localparam logic signed [64:0] MAX_CONTEXT_STEP = 65'sd8191;
 	localparam logic signed [64:0] MIN_MEM_ADDRESS = 65'sd0;
-	localparam logic signed [64:0] MAX_MEM_ADDRESS = 65'sd8191;
+	localparam logic signed [64:0] MAX_MEM_ADDRESS = (65'sd1 << PACKED_MEM_ROW_BITS) - 1;
 
 	localparam logic [3:0] FAULT_NONE = 4'd0;
 	localparam logic [3:0] FAULT_ITERATION = 4'd1;
@@ -214,9 +215,8 @@ module lpu_mem_macro_scheduler #(
 
 	// Validate the restored native MEM instruction and its address field before admission.
 	always_comb begin
-		native_instruction_illegal_w = (context_instruction_i[30:28] != 3'd0) ||
+		native_instruction_illegal_w = (context_instruction_i[29:28] != 2'd0) || (context_instruction_i[14:9] != 0) ||
 			!((context_instruction_i[2:0] == 3'd0) || (context_instruction_i[2:0] == 3'd1) ||
-			(context_instruction_i[2:0] == 3'd3) || (context_instruction_i[2:0] == 3'd4) ||
 			(context_instruction_i[2:0] == 3'd5) || (context_instruction_i[2:0] == 3'd6)) ||
 			(context_instruction_i[31] && (context_instruction_i[2:0] != 3'd1)) ||
 			(context_instruction_i[27:15] != context_address_i);

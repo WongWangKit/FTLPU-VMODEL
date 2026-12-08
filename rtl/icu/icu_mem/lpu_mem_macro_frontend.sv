@@ -72,14 +72,17 @@ module lpu_mem_macro_frontend #(
 	logic scheduler_fault;
 	logic [3:0] scheduler_fault_code;
 
-	wire tail,prime_fault,scheduler_prime_ready;
-    wire blocked=prime_i && context_fifo_valid && !context_fifo_ready;
+	wire tail,prime_fault,scheduler_prime_ready,prefix_ready;
+    // A rejected context is not a full scheduler. Only capacity backpressure
+    // can establish a streaming prefix; never expose START on a fault edge.
+    wire blocked=prime_i && context_fifo_valid && !context_fifo_ready && !scheduler_fault;
     lpu_program_prime_window u_prefix(.clk_i,.rst_ni,.prime_i(prime_i && !run_i),
       .decoder_drained_i(decoder_done_o && !decoder_context_valid && !context_fifo_valid && !word_fifo_valid),
       .context_fire_i(decoder_context_valid && decoder_context_ready),.context_cycle_i(decoder_start_cycle),
       .scheduler_ready_i(scheduler_prime_ready),.scheduler_blocked_i(blocked),
-      .stream_prefix_i(blocked && scheduler_start_cycle>=2),.tail_o(tail),.ready_o(prime_ready_o),.fault_o(prime_fault));
+      .stream_prefix_i(blocked && scheduler_start_cycle>=2),.tail_o(tail),.ready_o(prefix_ready),.fault_o(prime_fault));
     assign fault_o = decoder_fault || scheduler_fault || prime_fault;
+    assign prime_ready_o = prefix_ready && !fault_o;
 	assign fault_code_o = prime_fault ? 5'd31 : decoder_fault ? {1'b0, decoder_fault_code} : {1'b1, scheduler_fault_code};
 	assign word_fifo_enqueue_valid = fetch_word_valid_i && !fault_o;
 	assign fetch_word_ready_o = word_fifo_enqueue_ready && !fault_o;
@@ -150,7 +153,7 @@ module lpu_mem_macro_frontend #(
 
 	// The Scheduler owns the final absolute Issue Cycle and drives MEM directly.
 	lpu_mem_macro_scheduler #(
-		.ACTIVE_CONTEXTS(ACTIVE_CONTEXTS)
+		.ACTIVE_CONTEXTS(ACTIVE_CONTEXTS), .PACKED_MEM_ROW_BITS(PACKED_MEM_ROW_BITS)
 	) u_scheduler (
 		.clk_i,
 		.rst_ni,

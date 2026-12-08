@@ -6,6 +6,11 @@ localparam PROGRAM_COMMAND_DEPTH=32, PROGRAM_COMMAND_ADDRESS_WIDTH=5, PROGRAM_DM
 localparam QCTL_QUEUE_COUNT=228;
 
 logic clk_i;
+logic lut_config_valid_i=0,lut_write_valid_i=0;
+logic [1:0] lut_config_bank_i,lut_write_bank_i;
+logic [15:0] lut_config_input_min_i,lut_config_segment_width_i,lut_write_k_i,lut_write_b_i;
+logic [5:0] lut_write_address_i;
+logic [49:0] lut_write_log_i;
 logic rst_ni;
 logic program_reset_i,program_cancel_valid_i=0,program_cancel_ready_o;
 logic program_reload_ready_o, program_reload_ack_o;
@@ -118,11 +123,16 @@ lpu_top #(
  .m_axi_wlast_o(),.m_axi_wdata_o(),.m_axi_wstrb_o(),.m_axi_bid_i('0),.m_axi_bvalid_i(1'b0),.m_axi_bresp_i('0),.m_axi_bready_o(),.peer_cmd_valid_i(1'b0),.peer_cmd_ready_o(),.peer_send_i(1'b0),.peer_hem_i(1'b0),.peer_result_ready_i(1'b0),
  .peer_bank_i('0),.peer_row_i('0),.peer_lane_i('0),.peer_sr_i('0),.peer_busy_o(),.peer_result_o(),.peer_error_o(),.peer_result_lane_o(),.peer_result_sr_o(),
  .peer_link_drained_i(1'b1),.peer_rx_valid_i(1'b0),.peer_tx_ready_i(1'b0),.peer_rx_data_i('0),.peer_rx_ready_o(),.peer_rx_credit_o(),.peer_tx_valid_o(),.peer_tx_data_o(),
- .peer_program_retired_o(),.peer_program_lane_o(),.peer_program_sr_o(),.peer_program_rx_arm_i(1'b0),.peer_program_rx_armed_o(),.*);
+ .peer_program_retired_o(),.peer_program_lane_o(),.peer_program_sr_o(),.peer_program_rx_arm_i(1'b0),.peer_program_rx_armed_o(),
+ .miu_ctrl_i('0),.miu_ctrl_o(),.miu_irq_o(),.miu_axi_i('{default:'0}),.miu_axi_o(),.miu_isolated_o(),.miu_events_o(),
+ .miu_bank_lease_i('0),.miu_sr_lease_i('0),.miu_icmd_o(),.miu_iwrite_o(),.miu_ifail_o(),.miu_imeta_o(),
+ .miu_icmd_ready_i('0),.miu_icmd_error_i('0),.miu_iwrite_ready_i('0),.miu_iwrite_error_i('0),
+ .miu_iaddr_o(),.miu_icount_o(),.miu_iwords_o(),.miu_p_req_o(),.miu_p_rready_o(),.miu_p_addr_o(),
+ .miu_p_ready_i(1'b0),.miu_p_rvalid_i(1'b0),.miu_p_rsp_i('0),.miu_p_valid_o(),.miu_p_desc_o(),.*);
 initial clk_i=0; always #5 clk_i=~clk_i;
 
 
-localparam P=24,L=32,C=80,B=C+23,CAP=B+7,PO=120,RUN=130;
+localparam P=24,L=32,C=80,B=C+23,CAP=B+7,RUN=CAP+4-1;
 logic [255:0] ddr[0:1023]; integer n[12];integer ix=0;
 // Optional admission-only diagnostic: feed an actual compiler queue unchanged
 // through the product AXI reader. Never START with a partial workload.
@@ -186,16 +196,42 @@ function automatic [255:0] macro_beat(input int k);
  end
  return {bits,128'h15};
 endfunction
-task automatic cmd(input int op,k);
+function automatic logic [255:0] rotate_image();
+ logic [95:0] body;body='0;
+ body[3+:32]=CAP;body[39+:15]=15'(ddr[6*64][14:0]);
+ return {64'd0,body,96'h10000017}; // stream format, singleton ROT, compact shape 0
+endfunction
+localparam int VXM_DISPATCH=RUN+RETURN_EXTRA-2; // dispatch+5 samples the MEM return
+function automatic logic [255:0] vxm_pair_image(input bit tail);
+ logic [53:0] ctl;
+ ctl='0;ctl[3:0]=tail?0:4;ctl[6:4]=tail?0:4;ctl[9:7]=tail?1:4;
+ ctl[12:11]=1;ctl[13]=tail;ctl[50:19]=1;
+ // Compiled ISA has FP16/FP32 compute. NEG/BYPASS needs only the sign
+ // bit of these normal 16-bit operands; keep the independent MXM BF16 oracle.
+ return {64'b0,40'b0,ctl,2'b00,64'b0,30'(VXM_DISPATCH),2'b01};
+endfunction
+task automatic cmd(input int op,k,input bit vxm_q=0);
  @(negedge clk_i);program_command_write_valid_i=1;program_command_write_address_i=5'(ix++);program_command_write_opcode_i=3'(op);
  program_command_write_source_address_i=64'(k*2048);program_command_write_byte_count_i=32*n[k];
  program_command_write_target_kind_i=4'(k);program_command_write_format_i=PROGRAM_FORMAT_128;
  program_command_write_image_first_i=1;program_command_write_image_last_i=1;program_command_write_expected_word_count_i=2*n[k];
- if(macro_test && k>=7)begin
+ if(k>=7)begin
    program_command_write_target_kind_i=k==7?1:k==8?7:k==9?2:k==10?3:8;
    program_command_write_encoding_mode_i=0;
    program_command_write_byte_count_i=32;program_command_write_expected_word_count_i=2;
  end else program_command_write_encoding_mode_i=1;
+ if(!TAP_TEST && !file_probe && k==6)begin
+   program_command_write_encoding_mode_i=0;program_command_write_format_i=PROGRAM_FORMAT_96;
+   program_command_write_byte_count_i=24;program_command_write_expected_word_count_i=2;
+ end
+ if(!file_probe)program_command_write_global_queue_id_i=0;
+ if(!file_probe && k==4)begin
+   program_command_write_target_kind_i=PROGRAM_TARGET_VXM;
+   program_command_write_global_queue_id_i=8'(vxm_q);
+   program_command_write_source_address_i=8192+32*int'(vxm_q);
+   program_command_write_encoding_mode_i=0;program_command_write_format_i=PROGRAM_FORMAT_96;
+   program_command_write_byte_count_i=24;program_command_write_expected_word_count_i=2;
+ end
  if(file_probe)begin
    program_command_write_source_address_i=image_base;program_command_write_target_kind_i=image_kind;
    program_command_write_global_queue_id_i=image_q;program_command_write_byte_count_i=image_bytes;
@@ -215,12 +251,12 @@ always @(negedge clk_i)if(rst_ni)begin
  if(afire)begin addr=int'(araddr/PROBE_BYTES);beats=arlen+1;m_axi_rid_i=arid;if(file_probe)file_ar++;end
  m_axi_arready_i=(beats==0);
  if(beats>0)begin m_axi_rvalid_i=1;m_axi_rlast_i=beats==1;m_axi_rdata_i=file_probe?
-   (external_ddr[addr/(32/PROBE_BYTES)] >> ((addr%(32/PROBE_BYTES))*8*PROBE_BYTES)):(macro_test && addr/64>=7?macro_beat(addr/64):ddr[addr]);end
+   (external_ddr[addr/(32/PROBE_BYTES)] >> ((addr%(32/PROBE_BYTES))*8*PROBE_BYTES)):(addr/64==4 ? vxm_pair_image(addr[0]) : !TAP_TEST && addr/64==6 ? rotate_image() : addr/64>=7?macro_beat(addr/64):ddr[addr]);end
 end
 
 always @(posedge clk_i)begin afire=m_axi_arvalid_o&&m_axi_arready_i;rfire=m_axi_rvalid_i&&m_axi_rready_o;
  araddr=m_axi_araddr_o;arlen=m_axi_arlen_o;arid=m_axi_arid_o;end
-logic [127:0] w; lpu_pkg::vxm_global_config_t vf;
+logic [127:0] w;
 initial begin
  for(int k=0;k<12;k++)n[k]=0;
  rst_ni='0;
@@ -301,7 +337,7 @@ mem_west_edge_data_i='0;
    if(!f || $fscanf(f,"%d%d",total,beats32)!=2 || total%32 || beats32<1 || beats32>65536)
      $fatal(1,"invalid workload header");
    $readmemh("work.hex",external_ddr,0,beats32-1);
-   $display("PRODUCT T=%0d P=%0d RT=%0d Q=%0d MEM=%0d MXM=%0d VXM=%0d QCTL=%0d BG=%0d NATIVE=%0d commands=%0d",dut.T,dut.PROGRAM_DMA_RX_FIFO_DEPTH,dut.DMA_RT,dut.DMA_Q,dut.PROGRAM_MEM_IMEM_DEPTH,dut.PROGRAM_MXM_IMEM_DEPTH,dut.PROGRAM_VXM_IMEM_DEPTH,dut.ENABLE_QCTL,dut.ENABLE_STATIC_WEIGHTS,!dut.LEGACY_MXM,total);
+   $display("PRODUCT T=%0d P=%0d RT=%0d Q=%0d MEM=%0d MXM=%0d VXM=%0d QCTL=%0d BG=%0d commands=%0d",dut.T,dut.PROGRAM_DMA_RX_FIFO_DEPTH,dut.DMA_RT,dut.DMA_Q,dut.PROGRAM_MEM_IMEM_DEPTH,dut.PROGRAM_MXM_IMEM_DEPTH,dut.PROGRAM_VXM_IMEM_DEPTH,dut.ENABLE_QCTL,dut.ENABLE_STATIC_WEIGHTS,total);
    for(int i=0;i<total;i++)begin
      nread=$fscanf(f,"%d%d%d%d%d%d%d",op,image_kind,image_q,image_bytes,image_word,image_mode,image_base);
      if(nread!=7)$fatal(1,"truncated workload at %0d",i);
@@ -381,7 +417,7 @@ mem_west_edge_data_i='0;
    wait(file_ar>0 && program_ready_o);
    if(image_word==12 && image_mode==0 && image_q==0)begin
      for(int i=0;i<image_bytes/12;i++)for(int b=0;b<12;b++)
-       if(dut.u_fu_subsystems.gen_vxm_execution.u_vxm_subsystem.gen_queue[0].u_frontend.u_imem.u_storage.memory_q[i][8*b+:8] !==
+       if(dut.gen_vxm_execution.u_vxm_subsystem.gen_queue[0].u_frontend.u_imem.u_storage.memory_q[i][8*b+:8] !==
           external_ddr[(12*i+b)/32][8*((12*i+b)%32)+:8])$fatal(1,"raw iMEM mismatch word=%0d byte=%0d",i,b);
      $display("PASS raw AXI to local VXM iMEM: %0d words, %0d bytes checked, AR=%0d START=0",image_bytes/12,image_bytes,file_ar);
    end
@@ -398,12 +434,13 @@ mem_west_edge_data_i='0;
      qctl_load_data_i=lpu_qctl_pkg::qctl_pack_record(P,lpu_qctl_pkg::QCTL_OPCODE_WAIT_EVENT,9);qctl_load_valid_i=1;
      do @(posedge clk_i);while(!qctl_load_ready_o);@(negedge clk_i);qctl_load_valid_i=0;
    end
-   qctl_load_mode_i=0;wait(dut.qctl_queue_active_o[220] && dut.qctl_queue_active_o[224] && dut.u_fu_subsystems.qctl_all_primed);
+   qctl_load_mode_i=0;wait(dut.qctl_queue_active_o[220] && dut.qctl_queue_active_o[224] && dut.qctl_all_primed);
    @(negedge clk_i);qctl_event_mask_i[220]=1;qctl_event_mask_i[224]=1;qctl_event_tag_i=9;
    qctl_event_generation_i=1;qctl_event_phase_i=1;qctl_event_valid_i=1;
    do @(posedge clk_i);while(!qctl_event_ready_o);@(negedge clk_i);qctl_event_valid_i=0;
  end
- macro_test=$test$plusargs("MACRO_MXM");
+ // MXM queues always load packed macro images; retain +MACRO_MXM as a harmless alias.
+ macro_test=1'b1 || $test$plusargs("MACRO_MXM");
  tap_fp32=$test$plusargs("FP32");tap_drop=$test$plusargs("DROP_PLANE");
  if(TAP_TEST)begin
    for(int t=0;t<4;t++)begin w=t+((tap_fp32?3-t:t)<<3);
@@ -414,24 +451,22 @@ mem_west_edge_data_i='0;
  end else begin
  event_at(7,L,0);event_at(8,P,0);for(int i=0;i<32;i++)event_at(9,L+i,0);
  event_at(10,C,8);event_at(11,B,4096);
- w=0;w[112]=1;for(int j=0;j<16;j++)w[6*j+:6]=6'(j);event_at(5,1,w,1);
- for(int t=0;t<4;t++)begin
-  w=0;w[122:120]=3'(t);for(int j=0;j<16;j++)w[6*j+:6]=6'(j);
-  for(int j=0;j<8;j++)w[96+3*j+:3]=3'(7-j);event_at(5,2+t,w,2+8*t);
-  // reserve only the source assigned to this destination
+ // A single Macro96 rotates both BF16 byte planes by one complete tile:
+ // destination t receives source (t-1) mod 4 with its eight lanes intact.
+ event_at(6,CAP,32+(32<<6)+(1<<12)+(1<<13));
+ // Program all four LUTs before issuing a descriptor or START.
+ for(int f=0;f<4;f++)begin
+   @(negedge clk_i);lut_config_valid_i=1;lut_config_bank_i=2'(f);
+   lut_config_input_min_i=16'hbc00;lut_config_segment_width_i=16'h3c00;
+   @(negedge clk_i);lut_config_valid_i=0;lut_write_valid_i=1;lut_write_bank_i=2'(f);
+   lut_write_address_i=13;lut_write_k_i=16'h100+f;lut_write_b_i=16'h200+f;lut_write_log_i=50'h3123456789abc;
+   @(negedge clk_i);lut_write_valid_i=0;
  end
- for(int t=0;t<4;t++)event_at(5,6+t,1<<t,3+8*t);
- for(int t=0;t<4;t++)event_at(6,CAP+t,1+(t<<2)+(t<<5));
- for(int t=0;t<4;t++)event_at(6,PO+t,(1<<12)+(t<<14)+(t<<17));
- for(int t=0;t<4;t++)event_at(6,RUN+t,(128'(1)<<(32+t))+(128'(2)<<53)+(128'(1)<<69));
- vf='0;vf.compute_dtype=lpu_pkg::VXM_FORMAT_BF16;vf.lhs_dtype=lpu_pkg::VXM_FORMAT_BF16;
- vf.rhs_dtype=lpu_pkg::VXM_FORMAT_BF16;
- event_at(4,2,128'd3+(128'hbc00<<2)+(128'h3c00<<18),1);
- event_at(4,3,128'd3+(128'd13<<2)+(128'h3123456789abc<<40),2);
- event_at(4,10,(128'(vf)<<65)+(128'(1)<<64));
- event_at(4,RUN+RETURN_EXTRA,3+(4<<8)); // Q0 negate, Q1 bypass
+ for(int q=0;q<2;q++)begin
+   cmd(PROGRAM_LOADER_LOAD_IMEM,4,1'(q));cmd(PROGRAM_LOADER_WAIT_DMA,4,1'(q));cmd(PROGRAM_LOADER_COMMIT_QUEUE,4,1'(q));
  end
- for(int k=4;k<=11;k++)if(n[k]>0)begin cmd(PROGRAM_LOADER_LOAD_IMEM,k);cmd(PROGRAM_LOADER_WAIT_DMA,k);cmd(PROGRAM_LOADER_COMMIT_QUEUE,k);end
+ end
+ for(int k=5;k<=11;k++)if(n[k]>0)begin cmd(PROGRAM_LOADER_LOAD_IMEM,k);cmd(PROGRAM_LOADER_WAIT_DMA,k);cmd(PROGRAM_LOADER_COMMIT_QUEUE,k);end
  cmd(PROGRAM_LOADER_END,0);
  @(negedge clk_i);program_load_start_valid_i=1;program_load_start_command_count_i=ix;
  do @(posedge clk_i);while(!program_load_start_ready_o);
@@ -489,13 +524,13 @@ always @(negedge clk_i)begin
  end
  end
 end
-`define H dut.u_fu_subsystems.gen_hemisphere[0]
-`define V dut.u_fu_subsystems.gen_vxm_execution.u_vxm_subsystem.u_execution
+`define H dut.gen_hemisphere[0].u_half
+`define V dut.gen_vxm_execution.u_vxm_subsystem.u_execution
 `define M `H.gen_mxm[0].g_native.u_execution.u_core
 
 always @(posedge clk_i)if(fifo_test && program_running_o)begin
   int c;c=program_schedule_cycle_o;
-  if(dut.u_fu_subsystems.launch[0][0])begin
+  if(dut.gen_hemisphere[0].u_half.launch[0])begin
     if(c!=SXM_START || !`H.mem_east_valid[4])$fatal(1,"SXM issue without input");
     fifo_issued++;first_sample=`H.mem_east_data[4*64+:8];
     if(first_sample!=SXM_START-16)$fatal(1,"wrong source SR phase %0d",first_sample);
@@ -512,7 +547,7 @@ always @(posedge clk_i)if(fifo_test && program_running_o)begin
 end
 
 for(genvar p=0;p<2;p++)for(genvar t=0;t<PROBE_BYTES/8;t++)begin:g_fifo_mem_diag
-  `define SXML dut.u_fu_subsystems.gen_hemisphere[0].u_mem_subsystem.u_native_mem.u_mem.gen_group[RETURN_GROUPS-1].u_group.gen_slice[0].u_slice.gen_bank[p].u_logical_bank.gen_leaf[t].u_leaf
+  `define SXML dut.gen_hemisphere[0].u_half.u_mem_subsystem.u_native_mem.u_mem.gen_group[RETURN_GROUPS-1].u_group.gen_slice[0].u_slice.gen_bank[p].u_logical_bank.gen_leaf[t].u_leaf
   always @(posedge clk_i)if(fifo_test && $test$plusargs("SXM_DIAGONAL") && program_running_o)begin
     int r,physical;r=int'(program_schedule_cycle_o)-(SXM_START+2*PROBE_BYTES+17+t+1);
     if(`SXML.read_valid_o!==(r>=0 && r<PROBE_BYTES))$fatal(1,"diagonal read edge c%0d r%0d",program_schedule_cycle_o,r);
@@ -533,9 +568,9 @@ always @(posedge clk_i)if(fifo_test && $test$plusargs("SXM_DIAGONAL") && program
  always @(posedge clk_i)if(rst_ni && $test$plusargs("PHASE_NATIVE"))begin
    if(qctl_receipt_valid_o)begin nrel++;if(qctl_receipt_generation_o!=1 || qctl_receipt_tag_o!=9)$fatal(1,"bad receipt");
      $display("QCTL_NATIVE receipt=%0d logical=%0d",qctl_receipt_cycle_o,program_schedule_cycle_o);end
-   if(dut.qctl_wait_event_blocked_o[220] && dut.u_fu_subsystems.qctl_scheduler_enable[220])begin
-     if(!dut.qctl_wait_event_blocked_o[224] || !dut.u_fu_subsystems.qctl_scheduler_enable[224] ||
-         !dut.u_fu_subsystems.launch[0][4] || program_schedule_cycle_o!=P)$fatal(1,"phase not atomic with parameter launch");
+   if(dut.qctl_wait_event_blocked_o[220] && dut.qctl_scheduler_enable[220])begin
+     if(!dut.qctl_wait_event_blocked_o[224] || !dut.qctl_scheduler_enable[224] ||
+         !dut.gen_hemisphere[0].u_half.launch[4] || program_schedule_cycle_o!=P)$fatal(1,"phase not atomic with parameter launch");
      $display("QCTL_NATIVE release logical=%0d param_launch=1",program_schedule_cycle_o);
    end
    if(`H.gen_mxm[0].g_native.u_execution.pv[PROBE_BYTES/8-1])begin nparam++;$display("QCTL_NATIVE param last tile logical=%0d",program_schedule_cycle_o);end
@@ -559,6 +594,14 @@ if(TAP_TEST)for(genvar g=0;g<4;g++)for(genvar b=0;b<8;b++)for(genvar t=0;t<4;t++
   end
 end
 for(genvar t=0;t<PROBE_BYTES/8;t++)for(genvar l=0;l<8;l++)begin:g_check_lut
+  for(genvar f=0;f<3;f++)begin:g_other_luts
+    localparam N=f==0?13:16;
+    always @(posedge program_done_o)if(!TAP_TEST && !file_probe)begin
+      if(`V.gen_lut_tile[t].u_tile_lut.g_function[f].g_lane_sram[l].u_sram.coefficient_memory[13]!=={N'('h100+f),N'('h200+f)} ||
+         !`V.tile_lut_configured[t*4+f] || `V.tile_lut_input_min[(t*4+f)*16+:16]!==16'hbc00 ||
+         `V.tile_lut_segment_width[(t*4+f)*16+:16]!==16'h3c00)$fatal(1,"LUT bank=%0d tile=%0d lane=%0d",f,t,l);
+    end
+  end
   always @(posedge program_done_o)if(!TAP_TEST && !file_probe)begin
     if(`V.gen_lut_tile[t].u_tile_lut.g_function[3].g_lane_sram[l].u_sram.coefficient_memory[13]!==50'h3123456789abc ||
        !`V.tile_lut_configured[t*4+3] || `V.tile_lut_input_min[(t*4+3)*16+:16]!==16'hbc00 ||
@@ -568,8 +611,8 @@ end
 // Golden SRF contents, independent of the DUT's interconnect or producer valids.
 // bin is the edge on which the corresponding external input was supplied.
 for(genvar h=0;h<2;h++)begin:check_hem_srf
- wire [4095:0] valid=dut.u_fu_subsystems.gen_hemisphere[h].u_mem_subsystem.u_native_mem.state_valid_o;
- wire [262143:0] data=dut.u_fu_subsystems.gen_hemisphere[h].u_mem_subsystem.u_native_mem.state_data_o;
+ wire [4095:0] valid=dut.gen_hemisphere[h].u_half.u_mem_subsystem.u_native_mem.state_valid_o;
+ wire [262143:0] data=dut.gen_hemisphere[h].u_half.u_mem_subsystem.u_native_mem.state_data_o;
  always @(posedge clk_i)if(!TAP_TEST && !file_probe && program_running_o)begin
   int c,idx,bin,shift;logic [31:0] mask; logic [63:0] segment; logic [15:0] value;
   c=int'(program_schedule_cycle_o);
@@ -593,7 +636,7 @@ for(genvar h=0;h<2;h++)begin:check_hem_srf
          2,5:segment={8{8'h3f}};
         endcase
       end else for(int l=0;l<8;l++)begin
-        value=(j<2)?bf(32*(8*t+8-l)):16'h0000;
+        value=(j<2)?bf(32*(8*((t+3)%4)+l+1)):16'h0000;
         if(h==1)value=value|16'h8000;
         segment[l*8+:8]=j[0]?value[15:8]:value[7:0];
       end
@@ -606,8 +649,8 @@ end
 // Independent timeline: these checks run on every scheduled edge, including idle edges.
 integer next_push[5]='{default:0};
 always @(posedge clk_i)if(program_running_o || program_start_ack_o)begin
- for(int k=0;k<5;k++)if(dut.u_fu_subsystems.enqueue[0][3+k])begin
-   if(next_push[k]>=n[7+k] || dut.u_fu_subsystems.word_q[0][3+k]!==ddr[(7+k)*64+next_push[k]][127:0])
+ for(int k=0;k<5;k++)if(dut.gen_hemisphere[0].u_half.enqueue[3+k])begin
+   if(next_push[k]>=n[7+k] || dut.gen_hemisphere[0].u_half.word_q[3+k]!==ddr[(7+k)*64+next_push[k]][127:0])
      $fatal(1,"wrong FIFO payload kind=%0d",7+k);
    next_push[k]++;
  end
@@ -616,8 +659,13 @@ always @(posedge clk_i)if(!TAP_TEST && !file_probe && program_running_o)begin
  int c;logic [12:0] expected_issue;
  c=int'(program_schedule_cycle_o);
  expected_issue='0;
- for(int k=4;k<=11;k++)for(int i=0;i<n[k];i++)if(c==ddr[k*64+i][159:128])begin
-   int q;logic [127:0] issued; q=k==4?2:k==5?0:k==6?1:k-4;
+ // The VXM queues must dispatch together and issue their decoded configuration two edges later.
+ if(dut.gen_vxm_execution.u_vxm_subsystem.dispatch_valid!==((c==VXM_DISPATCH)?8'h03:0) ||
+    `V.local_issue_valid_i!==((c==VXM_DISPATCH+2)?8'h03:0) || `V.global_issue_valid_i!==(c==VXM_DISPATCH+2) ||
+    (c==VXM_DISPATCH+2 && (`V.local_issue_instruction_i!==56'h4 || `V.global_issue_instruction_i!==0)))
+   $fatal(1,"VXM program issue at C%0d",c);
+ for(int k=5;k<=11;k++)for(int i=0;i<n[k];i++)if(c==ddr[k*64+i][159:128])begin
+   int q;logic [127:0] issued; q=k==5?0:k==6?1:k-4;
    expected_issue[q]=1;
    case(k)
      7:issued=`M.u_frontend.u_control.load_head;
@@ -625,17 +673,17 @@ always @(posedge clk_i)if(!TAP_TEST && !file_probe && program_running_o)begin
      9:issued=`M.u_frontend.u_dequant_control.dequant_head;
     10:issued=`M.u_frontend.u_control.compute_head;
     11:issued=`M.u_backend.head;
-    default:issued=dut.u_fu_subsystems.word_q[0][q];
+    default:issued=dut.gen_hemisphere[0].u_half.word_q[q];
    endcase
    if(issued!==ddr[k*64+i][127:0])$fatal(1,"wrong issued command at cycle=%0d target=%0d",c,k);
    $display("issued cycle=%0d target=%0d word=%032h aux=%08h",c,k,issued,ddr[k*64+i][191:160]);
-   if(k<=6 && (dut.u_fu_subsystems.word_q[0][q]!==ddr[k*64+i][127:0] ||
-                dut.u_fu_subsystems.aux_q[0][q]!==ddr[k*64+i][191:160]))
+   if(k<=6 && (dut.gen_hemisphere[0].u_half.word_q[q]!==ddr[k*64+i][127:0] ||
+                dut.gen_hemisphere[0].u_half.aux_q[q]!==ddr[k*64+i][191:160]))
      $fatal(1,"wrong issue payload cycle=%0d kind=%0d",c,k);
  end
- if(dut.u_fu_subsystems.launch[0]!==expected_issue || dut.u_fu_subsystems.launch[1]!==0)
+ if(dut.gen_hemisphere[0].u_half.launch!==expected_issue || dut.gen_hemisphere[1].u_half.launch!==0)
    $fatal(1,"instruction mask cycle=%0d expected=%h",c,expected_issue);
- $display("cycle=%0d issue=%h mxm=%h sxm=%h srf_to_vxm=%h vxm_out=%h",c,dut.u_fu_subsystems.launch[0],`H.mxm_west_valid,`H.sxm_west_valid,`H.mem_west_valid,`V.produced_valid);
+ $display("cycle=%0d issue=%h mxm=%h sxm=%h srf_to_vxm=%h vxm_out=%h",c,dut.gen_hemisphere[0].u_half.launch,`H.mxm_west_valid,`H.sxm_west_valid,`H.mem_west_valid,`V.produced_valid);
  for(int t=0;t<4;t++)begin
   logic [31:0] mx, sx, sr, vx, input_mask;
   logic [127:0] d;
@@ -672,7 +720,7 @@ always @(posedge clk_i)if(!TAP_TEST && !file_probe && program_running_o)begin
     else d=mem_east_edge_data_o[(4+t)*2048+:128];
     $display("data cycle=%0d tile=%0d S01=%016h S00=%016h",c,t,d[127:64],d[63:0]);
     if(c==RUN+RETURN_EXTRA+25+t)for(int l=0;l<8;l++)
-      if({d[64+l*8+:8],d[l*8+:8]}!==(16'h8000|bf(32*(8*t+8-l))))
+      if({d[64+l*8+:8],d[l*8+:8]}!==(16'h8000|bf(32*(8*((t+3)%4)+l+1))))
         $fatal(1,"top output cycle=%0d tile=%0d lane=%0d",c,t,l);
   end
   if(c==CAP+t)for(int l=0;l<8;l++)if({`H.mxm_west_data[(t*32+1)*64+l*8+:8],`H.mxm_west_data[t*2048+l*8+:8]}!==bf(32*(8*t+l+1)))$fatal(1,"MXM at %0d",c);
@@ -680,23 +728,29 @@ always @(posedge clk_i)if(!TAP_TEST && !file_probe && program_running_o)begin
    logic [15:0] actual;
    if(c==RUN+1+t)actual={`H.sxm_west_data[(t*32+1)*64+l*8+:8],`H.sxm_west_data[t*2048+l*8+:8]};
    else actual={`H.mem_west_data[(t*32+1)*64+l*8+:8],`H.mem_west_data[t*2048+l*8+:8]};
-   if(actual!==bf(32*(8*t+8-l)))$fatal(1,"SXM/SRF at %0d",c);
+   if(actual!==bf(32*(8*((t+3)%4)+l+1)))$fatal(1,"SXM/SRF at %0d",c);
   end
   if(`V.produced_valid[(4+t)*32])begin
-   for(int l=0;l<8;l++)if({`V.produced_data[((4+t)*32+1)*64+l*8+:8],`V.produced_data[(4+t)*2048+l*8+:8]}!==(16'h8000|bf(32*(8*t+8-l))))$fatal(1,"VXM data");
+   for(int l=0;l<8;l++)if({`V.produced_data[((4+t)*32+1)*64+l*8+:8],`V.produced_data[(4+t)*2048+l*8+:8]}!==(16'h8000|bf(32*(8*((t+3)%4)+l+1))))$fatal(1,"VXM data");
    results++;
   end
  end
 end
 for(genvar qi=0;qi<8;qi++)begin:g_raw_diag
-  `define RQ dut.u_fu_subsystems.gen_vxm_execution.u_vxm_subsystem.gen_queue[qi].u_frontend
+  `define RQ dut.gen_vxm_execution.u_vxm_subsystem.gen_queue[qi].u_frontend
   always @(posedge clk_i)if($test$plusargs("PRODUCT_IMAGE") && rst_ni && `RQ.word_valid && `RQ.word_ready && (!`RQ.legal || !`RQ.supported))
     $display("PRODUCT raw reject queue=%0d logical=%0d word=%024h opcode=%0d legal=%b supported=%b",qi,program_schedule_cycle_o,`RQ.word_data,`RQ.word_data[5:2],`RQ.legal,`RQ.supported);
   `undef RQ
 end
 always @(posedge clk_i)if(rst_ni && (program_fault_o || dut.data_fault))begin
- if(bad_vector && vxm_fault_o && program_fault_o && program_fault_code_o==20 && !raw_issues && !raw_outputs && !program_done_o)begin
-   $display("PASS unsupported raw VXM operand rejected before ALU issue/output");$finish;
+ // An illegal operand is rejected by Q0's decoder before START. The
+ // frontend fault is 16+2; 16+4 denotes an already-running execution error.
+ if(bad_vector && vxm_fault_o && program_fault_o && program_fault_code_o==6'd18 &&
+    dut.gen_vxm_execution.u_vxm_subsystem.queue_fault===8'h01 &&
+    !dut.gen_vxm_execution.u_vxm_subsystem.execution_fault &&
+    !program_running_o && program_schedule_cycle_o==0 &&
+    !raw_issues && !raw_outputs && !program_done_o)begin
+   $display("PASS unsupported raw VXM operand: Q0 frontend fault 18 before START, no ALU issue/output");$finish;
  end else if(TAP_TEST && tap_drop && sxm_fault_o===2'b01 && program_fault_o && program_fault_code_o==20 &&
     program_schedule_cycle_o==8 && !program_done_o && tap_commits==0)begin
    $display("PASS missing high byte plane at cycle 7: SXM and top fault at cycle 8, zero MEM commits");$finish;
@@ -707,10 +761,11 @@ always @(posedge clk_i) if(file_probe && rst_ni)begin
    if(`V.global_issue_instruction_i!==0 || !program_running_o || program_schedule_cycle_o!=RAW_ISSUE_CYCLE+2)$fatal(1,"unexpected raw global configuration");
    $display("VECTOR retained global config at dispatch+2: depth=2 FP16 streams, east input / west output");
  end
- if(bad_vector && (|`V.local_issue_valid_i || |`V.produced_valid))$fatal(1,"partial issue for unsupported operand");
+ if(bad_vector && (program_start_ack_o || `V.global_issue_valid_i || |`V.local_issue_valid_i || |`V.produced_valid))
+   $fatal(1,"unexpected START, configuration or output for unsupported operand");
  if(vector_probe && !bad_vector && program_running_o)begin
    int c; c=program_schedule_cycle_o;
-   if(dut.u_fu_subsystems.gen_vxm_execution.u_vxm_subsystem.dispatch_valid!==((c==RAW_ISSUE_CYCLE)?8'h03:8'h00))$fatal(1,"raw dispatch C%0d",c);
+   if(dut.gen_vxm_execution.u_vxm_subsystem.dispatch_valid!==((c==RAW_ISSUE_CYCLE)?8'h03:8'h00))$fatal(1,"raw dispatch C%0d",c);
    if(`V.local_issue_valid_i !== ((c==RAW_ISSUE_CYCLE+2)?8'h03:8'h00))$fatal(1,"VXM issue at %0d = %h",c,`V.local_issue_valid_i);
    if(c==RAW_ISSUE_CYCLE+2)begin
      if(`V.local_issue_instruction_i!==56'h4)$fatal(1,"decoded VXM ops");
@@ -741,32 +796,28 @@ always @(posedge clk_i) if(file_probe && rst_ni)begin
  end
  if(program_command_write_ready_o && program_command_write_valid_i && program_command_write_opcode_i==PROGRAM_LOADER_LOAD_IMEM)
    $display("REMOTE_DESCRIPTOR bytes=%0d word=%0d mode=%0d AR=%0d",image_bytes,image_word,program_command_write_encoding_mode_i,file_ar);
- if(PRODUCT_RUN && dut.u_fu_subsystems.gen_vxm_execution.u_vxm_subsystem.dispatch_valid!=0)
-   $display("PRODUCT decoded dispatch C%0d mask=%h q0=%h",program_schedule_cycle_o,dut.u_fu_subsystems.gen_vxm_execution.u_vxm_subsystem.dispatch_valid,dut.u_fu_subsystems.gen_vxm_execution.u_vxm_subsystem.dispatch_config[0]);
+ if(PRODUCT_RUN && dut.gen_vxm_execution.u_vxm_subsystem.dispatch_valid!=0)
+   $display("PRODUCT decoded dispatch C%0d mask=%h q0=%h",program_schedule_cycle_o,dut.gen_vxm_execution.u_vxm_subsystem.dispatch_valid,dut.gen_vxm_execution.u_vxm_subsystem.dispatch_config[0]);
  if(PRODUCT_RUN && program_running_o && (|dut.local_mem_issue_valid) && program_schedule_cycle_o<103)
    $display("PRODUCT MEM issue C%0d mask=%h",program_schedule_cycle_o,dut.local_mem_issue_valid);
  if(program_fault_o)
    $display("REMOTE_FAULT code=%0d edge=%0t ar=%0d schedule=%0d",program_fault_code_o,$time,file_ar,program_schedule_cycle_o);
- if(dut.u_fu_subsystems.g_native_sched[0].g_queue[2].g_icu.u_issue_frontend.write_i)
-   $display("REMOTE_VXM_WRITE edge=%0t addr=%0d strb=%h data=%h",$time,
-    dut.u_fu_subsystems.g_native_sched[0].g_queue[2].g_icu.u_issue_frontend.addr_i,
-    dut.u_fu_subsystems.g_native_sched[0].g_queue[2].g_icu.u_issue_frontend.strb_i,
-    dut.u_fu_subsystems.g_native_sched[0].g_queue[2].g_icu.u_issue_frontend.data_i);
- if(dut.u_fu_subsystems.g_native_sched[0].g_queue[2].g_icu.u_issue_frontend.fault_o)
-   $fatal(1,"REMOTE_VXM_REJECT edge=%0t ar_accepted=%0d starts=0",$time,file_ar);
+ if(dut.gen_vxm_execution.u_vxm_subsystem.program_valid_i && dut.gen_vxm_execution.u_vxm_subsystem.program_ready_o)
+   $display("VXM_QUEUE_TRANSFER edge=%0t queue=%0d control=%0d word=%0d strb=%h",$time,dut.central_queue_id[7:0],
+     dut.central_control[0],dut.central_imem_address[16:0],dut.central_strb[3:0]);
 end
 initial begin if(PRODUCT_RUN)begin #3000000;end else begin #100000;end
  $fatal(1,"timeout: cmd=%0d AR=%0d load_done=%0d ready=%0d run=%0d cycle=%0d",ix,file_ar,program_load_complete_o,program_ready_o,program_running_o,program_schedule_cycle_o);end
 if(PRODUCT_RUN)begin:g_image_monitor
   integer quiet=0,last_ar=-1,last_ix=-1,last_pr=-1;
-  `define EAST0 dut.u_fu_subsystems.gen_hemisphere[0].u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[0].u_slice
-  `define WEST0 dut.u_fu_subsystems.gen_hemisphere[1].u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[0].u_slice
+  `define EAST0 dut.gen_hemisphere[0].u_half.u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[0].u_slice
+  `define WEST0 dut.gen_hemisphere[1].u_half.u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[0].u_slice
   always @(posedge clk_i)if(program_running_o && program_schedule_cycle_o>=94 && program_schedule_cycle_o<=138)
     $display("PATH C%0d read=%b Wgroup0_rd_valid=%b Wedge20=%b Eedge20=%b E_left20=%b E_right20=%b Ecmd=%h Etap=%b Ecode=%h",
       program_schedule_cycle_o,dut.local_mem_issue_valid[105],`WEST0.bank_read_valid[PROBE_BYTES/8],
-      dut.u_fu_subsystems.gen_hemisphere[1].mem_west_valid[20],dut.u_fu_subsystems.vxm_to_mem_east_valid[20],
-      dut.u_fu_subsystems.gen_hemisphere[0].u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.left_boundary_state_valid_i[20*(PROBE_BYTES/8)],
-      dut.u_fu_subsystems.gen_hemisphere[0].u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.right_boundary_state_valid_i[20*(PROBE_BYTES/8)],
+      dut.gen_hemisphere[1].u_half.mem_west_valid[20],dut.vxm_to_mem_east_valid[20],
+      dut.gen_hemisphere[0].u_half.u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.left_boundary_state_valid_i[20*(PROBE_BYTES/8)],
+      dut.gen_hemisphere[0].u_half.u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.right_boundary_state_valid_i[20*(PROBE_BYTES/8)],
       dut.local_mem_issue_instruction[31:0],`EAST0.selected_stream_valid[0],`EAST0.mem_fault_code_o);
   always @(posedge clk_i)if($test$plusargs("READ_PATH_ONLY") && program_running_o && program_schedule_cycle_o==140)begin
     $display("END diagnostic read path (no consumer program)");$finish;
@@ -779,7 +830,7 @@ if(PRODUCT_RUN)begin:g_image_monitor
     last_ar=file_ar;last_ix=ix;last_pr=int'(`LO.prime_fifo_level);
     if(quiet==1024)$fatal(1,"product stalled (always-served DDR) cmds=%0d pc=%0d refill=%b sealed=%b AR=%0d words=%0d commits=%0d primes=%0d done=%b ready=%b mem_ready=%b raw_ready=%h qctl=%b data=%0d",
       ix,`LO.u_loader.command_pc_o,`LO.command_refill_o,`LO.writes_sealed,file_ar,`LO.generated_word_count_o,`LO.committed_word_count_o,
-      last_pr,program_load_complete_o,program_ready_o,dut.u_fu_subsystems.mem_frontends_ready,dut.u_fu_subsystems.raw_ready,dut.u_fu_subsystems.qctl_all_primed,input_tag);
+      last_pr,program_load_complete_o,program_ready_o,{dut.gen_hemisphere[1].u_half.mem_frontends_ready,dut.gen_hemisphere[0].u_half.mem_frontends_ready},dut.raw_ready,dut.qctl_all_primed,input_tag);
   end
   `undef LO
 end

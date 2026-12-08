@@ -6,7 +6,7 @@
    "group": "总览",
    "scope": [
     "lpu_top",
-    "lpu_fu_subsystem_cluster"
+    "lpu_hemisphere"
    ],
    "width": 1840,
    "height": 1318,
@@ -339,6 +339,13 @@
      "w": 316,
      "h": 53,
      "to": "qctl"
+    },
+    {
+     "x": 1090,
+     "y": 624,
+     "w": 306,
+     "h": 53,
+     "to": "epoch"
     },
     {
      "x": 56,
@@ -764,13 +771,6 @@
      "to": "axi"
     },
     {
-     "x": 48.0,
-     "y": 477,
-     "w": 257,
-     "h": 71,
-     "to": "cluster"
-    },
-    {
      "x": 1115.0,
      "y": 477,
      "w": 257,
@@ -784,7 +784,8 @@
    "title": "FU 集群 · 装载网络与双向流",
    "group": "执行集群",
    "scope": [
-    "lpu_fu_subsystem_cluster"
+    "lpu_top",
+    "lpu_hemisphere"
    ],
    "width": 1420,
    "height": 1074,
@@ -810,7 +811,7 @@
    "title": "西侧 MEM · iMEM、DMA 与 SRAM 通路",
    "group": "西半球",
    "scope": [
-    "lpu_fu_subsystem_cluster",
+    "lpu_hemisphere",
     "lpu_mem_subsystem"
    ],
    "width": 1420,
@@ -822,8 +823,8 @@
    "title": "西侧 SXM · 双向流与执行核",
    "group": "西半球",
    "scope": [
-    "lpu_fu_subsystem_cluster",
-    "lpu_sxm_subsystem"
+    "lpu_hemisphere",
+    "lpu_sxm_fifo_execution"
    ],
    "width": 1420,
    "height": 654,
@@ -834,7 +835,7 @@
    "title": "西侧 MXM · 原生矩阵通路",
    "group": "西半球",
    "scope": [
-    "lpu_fu_subsystem_cluster",
+    "lpu_hemisphere",
     "lpu_mxm_native_stream",
     "lpu_mxm_core"
    ],
@@ -847,7 +848,7 @@
    "title": "东侧 MEM · iMEM、DMA 与 SRAM 通路",
    "group": "东半球",
    "scope": [
-    "lpu_fu_subsystem_cluster",
+    "lpu_hemisphere",
     "lpu_mem_subsystem"
    ],
    "width": 1420,
@@ -859,8 +860,8 @@
    "title": "东侧 SXM · 双向流与执行核",
    "group": "东半球",
    "scope": [
-    "lpu_fu_subsystem_cluster",
-    "lpu_sxm_subsystem"
+    "lpu_hemisphere",
+    "lpu_sxm_fifo_execution"
    ],
    "width": 1420,
    "height": 654,
@@ -871,7 +872,7 @@
    "title": "东侧 MXM · 原生矩阵通路",
    "group": "东半球",
    "scope": [
-    "lpu_fu_subsystem_cluster",
+    "lpu_hemisphere",
     "lpu_mxm_native_stream",
     "lpu_mxm_core"
    ],
@@ -884,7 +885,7 @@
    "title": "中央 VXM · 配置、执行与流返回",
    "group": "中央执行",
    "scope": [
-    "lpu_fu_subsystem_cluster",
+    "lpu_top",
     "lpu_vxm_subsystem"
    ],
    "width": 1420,
@@ -897,7 +898,8 @@
   "rtl/common/lpu_fifo.sv": "0bf8707179c415ca32730c96ff96dc9c158c6fe9f5c3ad62d52c9bc5f23c5217",
   "rtl/common/lpu_sram.sv": "5f6aa4ffd68fe71a6eee25d9d98343b834660cbef3d10f14e0af35ec3f990e77",
   "rtl/core/lpu_control_pipeline.sv": "61d11cb5cd41122a42a25ddcfd4d676fb31fafad8fd2c19b9ff6496104cb46d4",
-  "rtl/core/lpu_fu_subsystem_cluster.sv": "f7da1f6345480e823f8265177558df4aa84ba5864c07d1b84280ef848fe0717b",
+  "rtl/core/lpu_execution_control.sv": "a54beecdf9b4a8a5b5e224018fdc71631833a3a06d8d7374ffc3469af35520ea",
+  "rtl/core/lpu_hemisphere.sv": "884a621d64f9f22d385ac2df3a697bcf2c218c6adc1e3b576cedf0e24fe96571",
   "rtl/core/lpu_native_config_pkg.sv": "2f06363d7506bfe8a383ae995a6437fe45df579d83cafddabb6ff0d4944709a6",
   "rtl/core/lpu_pkg.sv": "871a1f2dc3b1d2b41dd8e6a5ac982a3ceb9adf98ec25632bc8400afbee2608ad",
   "rtl/dma_native/lpu_dma_data_channel.sv": "8371c9638667af8f64d5c584f2aa700d328c3b111b2d7b715959c7f17bdc6fc6",
@@ -914,7 +916,7 @@
   "rtl/icu/icu_mem/lpu_mem_local_imem_frontend.sv": "756d4cef65681e8b0678d7576a0750d4f007d500d76276f7101b01f90bd5a436",
   "rtl/icu/icu_mem/lpu_mem_local_imem.sv": "37e60389b095887fe4478ce9a6ec757167c14a1fa49f0a8553e3003d06d70a31",
   "rtl/icu/icu_mem/lpu_mem_macro_frontend.sv": "ef1d01bd1d43375b1c4f021b9545c9c08daf9c315aa8df9a073f13f2f2da64c1",
-  "rtl/icu/icu_mem/lpu_mem_macro_scheduler.sv": "63f13a5bd48b08b1c25c075aceb709906bad4eff706aa43f6d7363960d4f08bd",
+  "rtl/icu/icu_mem/lpu_mem_macro_scheduler.sv": "19e929fa7979403e8f070038b87d427b5187b49c4910a2fdf4f5105e98feb0d8",
   "rtl/icu/icu_mxm/lpu_mxm_imem_fetch.sv": "e4d7034f23f4332b2ccc06835994608eec3dd62f28ef0000b8cedbd70dc83988",
   "rtl/icu/icu_mxm/lpu_mxm_isa_pkg.sv": "65c33ef186244e63d5261142c7a85b8fabb3ad3fe9d4df2153b59e3884f9d739",
   "rtl/icu/icu_mxm/lpu_mxm_local_imem.sv": "d9927a26d815909040c979ae5ce43c94dfda301d07040b840524f45e383c00d9",
@@ -935,7 +937,7 @@
   "rtl/icu/icu_qctl/lpu_qctl_pkg.sv": "a28d6b7f702651ed177cb53de2cb49d4071ffb6e61387602fedf3eddd5a7a145",
   "rtl/icu/icu_qctl/lpu_qctl_relay_chain.sv": "e7718a48c322c5ed15fcbc737f0bfe14981eff026157f20ed429db0ce34b30de",
   "rtl/icu/icu_qctl/lpu_qctl_relay.sv": "5fdcd666136acf1b5bafe5b58ae98bd95ff051afa5fc3e110b3e20ec0106a829",
-  "rtl/icu/icu_sxm/lpu_sxm_native_issue_calendar.sv": "15bd10c81856915ea53b8822b41648c3f3349bdb1dc739c1606cd48b54c3ae32",
+  "rtl/icu/icu_sxm/lpu_sxm_fifo_frontend.sv": "7e6ea6cc802c0a93327935d0979cdf6ba170258fc27f102cb8d9227414f27deb",
   "rtl/icu/icu_vxm/lpu_vxm_instruction_controller.sv": "60a8d4b4e92bcacd86963e1d003312513b80a24e0fe51df44ca371e7a455e55f",
   "rtl/icu/icu_vxm/lpu_vxm_local_imem_frontend.sv": "fccab7f18dd9da750b817831c6957b94a5a463ff951c47650be78e4503b7f9d0",
   "rtl/icu/icu_vxm/lpu_vxm_sequential_decoder.sv": "b2e81e0b7724a341eb27d7b9777ce83855de7143ecd7b117bc1899249f8a874c",
@@ -947,18 +949,15 @@
   "rtl/integration/lpu_peer_program.sv": "96bb7a0fbf0509f3a32817526e6a729f6dbc7a897a3e7d1a83261689ff5953e2",
   "rtl/integration/lpu_peer_subsystem.sv": "5e2f4a1211c9cb4bd99324a184aeca355a92f94a8b49fe5b719f0f8eeef10a31",
   "rtl/integration/lpu_product_program_relay.sv": "accdf3fcf7ec1f147f59e32d110927ac1f15f94fce2d6bdb317c7cc70e6632c5",
-  "rtl/integration/lpu_sxm_triangle_mem_adapter.sv": "49677d0c49b18b32f84774289d40e937faa01be2f91e5962d166bc47ef6ccde8",
-  "rtl/integration/lpu_sxm_writetap_completion.sv": "18436cf4dd6fbc2ec898ad477d4268dbe51ad8db2d6419f9a4bb792401570508",
   "rtl/integration/lpu_transport_control.sv": "6c4129c434d4b00e4f5d8bdc910b13433417cbfeb27d9d363ca8a3220899d82a",
-  "rtl/integration/sxm_triangle_writetap_core.sv": "fe6d3907ed7beb0d18560dc06a7adb257e0d70e548c6a66f3c4ddbcc98c3eb85",
-  "rtl/lpu_top.sv": "eaef7152f62f02aa63d64eecf22109b8b4269dac5c6a62749e7de9e85123ce50",
-  "rtl/mem_native/mem_bank_control_column.sv": "3e4985f3d8c52a97cd54c1fdf0edeac3af81b67a4c1669255cd6d136e22deeb3",
+  "rtl/lpu_top.sv": "18586689c6a499a8b9a936d693ac5eb8c974c0fe964d24ff55d83957f49e0298",
+  "rtl/mem_native/mem_bank_control_column.sv": "41310bec437cb12d0880c2519c2254f50b55d9ad79fb01fe595024a771a04488",
   "rtl/mem_native/mem_bank_superlane_leaf.sv": "bb58c239930e98468b95090defe7b1d328262189751590cea4dc3026bc975bbd",
   "rtl/mem_native/mem_group.sv": "88d2c2dffe7649994f1cd0536ed704aea3b237cad347b4ea6215300d6233e0df",
   "rtl/mem_native/mem_hemisphere.sv": "d3a06c8130a438275a5cc4bce59c6c4526da0a81b79d053a13e06f11d99d8b00",
   "rtl/mem_native/mem_logical_bank_column.sv": "178eca81680a111885aae653444836f1e64510223df447854620e53a7744c8b9",
-  "rtl/mem_native/mem_slice.sv": "bc519a205d1ae14f0c246e9ed44c75ed8a398f6085c39b6b63c14f68f4aac714",
-  "rtl/mem/lpu_mem_macro_decoder.sv": "bfebf9c54ccf21db7999f9ca181b49511021c82ac40fac1d114a818ac06d36f7",
+  "rtl/mem_native/mem_slice.sv": "f8a8b1bb627ff04acf47d3e49d411e3f066c1d20affe4a38827af3353258cc49",
+  "rtl/mem/lpu_mem_macro_decoder.sv": "2b7bc9fca3b725ac9470ed1feeea4b15fe3c05e2acc868b0994ca73204a9799d",
   "rtl/mem/lpu_mem_subsystem.sv": "6ade3c55fb1fabff7c6f9f255b576dec2ed43ec547320389c3be41489bc98557",
   "rtl/mxm/legacy/lpu_mxm_legacy_control.sv": "0c0d43292ba059932c436afc0a681176142feb9c21c33402b92d9210ab95456e",
   "rtl/mxm/lpu_mxm_accumulator_bank.sv": "46a1c094d85dc498ccbe5f7e8306fa3584f26cac85604d0ea831a18a2dd665cf",
@@ -1006,7 +1005,7 @@
   "rtl/mxm/lpu_mxm_weight_buffer.sv": "e767acecdc9fb37936d41fbc259898c4afad9d8b68a020cafc5f5b182b4ba9d5",
   "rtl/mxm/lpu_mxm_weight_dequant_pipe.sv": "fbd99aaede32fee7b8c6a8ca05562871bec3df1891474a99d87c180feb048644",
   "rtl/program_load/lpu_program_axi_read.sv": "16132afad42aa1c13cd696937df98d0bf64bfb3c321a916ccd6138e97382f136",
-  "rtl/program_load/lpu_program_control_system.sv": "db5cd2e99158f795b83b7194b0ee8d3bcff869cd178940360cdfe36b2a742d30",
+  "rtl/program_load/lpu_program_control_system.sv": "7e066f61a52d93cf5a72c45d1f2e4f9cf2408a01d65fb1fff72feac4b82ea80a",
   "rtl/program_load/lpu_program_epoch_control.sv": "f9964ab41357a55f95b9921f5c6673b43211e1023eaaf7965386514588bfb38e",
   "rtl/program_load/lpu_program_load_distributor.sv": "b7dded38fe629a9a6fdf5b4572249d9fc19fdfd1ba141492d7141b85f3a099c0",
   "rtl/program_load/lpu_program_load_elastic_stage.sv": "9ce6587466b520efa24234f5254ca1f70510c59daf0903b55232294a58dc87da",
@@ -1019,13 +1018,8 @@
   "rtl/srf/ftlpu_sr_direction_fabric.sv": "90c16a33d5bd46a6654917ba818aaba26030199eb347e1fe163b151d9519a0ec",
   "rtl/srf/ftlpu_sr_hemisphere_fabric.sv": "0f5c9a0e0bedee04b535599091d3cf75a27206e20c91267f8307d4c82b008efd",
   "rtl/srf/ftlpu_sr_superlane_col_dir.sv": "bd3eee09abfb939209385611a04fd085481983a7a93ef015864ab1157aeb1405",
-  "rtl/sxm_native/sxm_compat_decode.sv": "a656fa2728aa2973e6b41f7fcf9740dcb550dfe328ef5e62594d1f8053831fe1",
-  "rtl/sxm_native/sxm_compat_engine.sv": "22cde90fa0853feda79d2c15e6efd45e6429a4ad89b7ed910bc3052151dcc811",
-  "rtl/sxm_native/sxm_triangle_core.sv": "c94a78de699236180de9972250510c5839169cd809f115605929b08835a1b380",
-  "rtl/sxm_native/sxm_triangle_full_core.sv": "776803f5fed3efbb9f612cc2536097864f7bd60b0b8f4e5ea8b59d152ca9b926",
-  "rtl/sxm_native/sxm_triangle_row_frontend.sv": "ef33ca9a07cb84f6e4935ba464d4b18b60b2066e7f8998ba9bdbce191429027a",
+  "rtl/sxm/lpu_sxm_fifo_execution.sv": "4197ddb928c1fc7eda63d47a323f4fbe1331ffebd2cb91226956a12661a41344",
   "rtl/sxm/lpu_sxm_stream_boundary.sv": "d6d4468e16d90e6546c020193f4acb9b6971408a88df69f7896e40963729bab5",
-  "rtl/sxm/lpu_sxm_subsystem.sv": "598291c70761f9afb80426c4eb8e87aeacc3667dd12295c32df0daaff80c20ca",
   "rtl/vxm/lpu_vxm_alu.sv": "daf3cc40b8f44aaaf7c8f31ae1d195c786565ba897b0f2cab1b823dcce6c63ad",
   "rtl/vxm/lpu_vxm_basic_alu.sv": "a15114ee9f0105c0dbf1a247a355d425a01a65626e98d947d56820f95594b338",
   "rtl/vxm/lpu_vxm_basic_opcode_decode.sv": "cb15ed1f60c5bad4f3648138f1d445498208c62aee06c48e60682b4bfcb71f1d",

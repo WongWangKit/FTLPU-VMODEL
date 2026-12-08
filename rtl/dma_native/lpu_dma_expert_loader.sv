@@ -1,7 +1,8 @@
 // Runtime installs one immutable upstream-format u32 table (2 words/entry,
 // 8 words/segment). A task grants banks/streams for ONE physical interval.
 // No DDR pointer chasing here: table RAM is local; only payloads use AXI.
-module lpu_dma_expert_loader #(parameter F=52, V=32, ROWS=8192)(
+module lpu_dma_expert_loader #(parameter F=52, V=32, ROWS=8192, parameter bit ENABLE=1,
+ parameter bit PAGE_FENCE=0)(
  input logic clk_i,rst_ni,clear_i,word_valid_i,input logic [31:0] word_i,
  input logic [10:0] experts_i,input logic [8:0] segments_i,output logic config_ready_o,
  input logic task_valid_i,output logic task_ready_o,input logic [9:0] expert_i,
@@ -14,7 +15,7 @@ module lpu_dma_expert_loader #(parameter F=52, V=32, ROWS=8192)(
 );
  typedef enum logic [3:0]{IDLE,ENTRY0,ENTRY1,READSEG,CHECKSEG,COMPARE,ISSUE,WAITRES,PUBLISHED} state_t;
  state_t state;
- logic [31:0] tab[4096];logic [12:0] used;logic [10:0] experts;logic [8:0] segments;
+ logic [31:0] tab[ENABLE?4096:1];logic [12:0] used;logic [10:0] experts;logic [8:0] segments;
  logic [11:0] ptr;logic [31:0] first_seg,raw[8];logic [2:0] field;
  logic [8:0] nseg,k,j;logic scan,swap,began,killed;
  logic [543:0] base;logic [31:0] streams;logic [9:0] expert;
@@ -33,8 +34,8 @@ module lpu_dma_expert_loader #(parameter F=52, V=32, ROWS=8192)(
  wire hit=resident_i[s] && cache_valid[s] && cache_id[s]==expert_i &&
    cache_gen[s]==template_i[63:0] && cache_page[s]==template_i[127:64] && cache_swap[s]==xor_i;
  assign busy_o=state!=IDLE;
- assign config_ready_o=!busy_o && !done_o && config_safe_i && leased_i==0 && !task_valid_i && (clear_i || used<4096);
- assign task_ready_o=!busy_o && !done_o && available_i && !cancel_i && !clear_i && !word_valid_i;
+ assign config_ready_o=ENABLE&&!busy_o && !done_o && config_safe_i && leased_i==0 && !task_valid_i && (clear_i || used<4096);
+ assign task_ready_o=ENABLE&&!busy_o && !done_o && available_i && !cancel_i && !clear_i && !word_valid_i;
  assign valid_o=state==ISSUE && !cancel_i;
  always_comb begin
    command_o=base;command_o[319:256]={raw[1],raw[0]};command_o[351:320]=raw[2];command_o[383:352]=V;
@@ -82,7 +83,13 @@ module lpu_dma_expert_loader #(parameter F=52, V=32, ROWS=8192)(
      else begin prior_start[k[7:0]]<={loc,raw[6][14:0]};prior_end[k[7:0]]<=endrow[15:0];state<=READSEG;
        if(k+1==nseg)begin k<=0;ptr<=12'(2*experts+8*first_seg);scan<=0;end else k<=k+1'b1;end
    ISSUE:if(rejected_i || cycle_i>=base[255:192])finish(1);
-     else if(accepted_i)begin began<=1;state<=WAITRES;end
+     else if(accepted_i)begin
+       // MIU keeps each segment's native-retire debt. Only its page fence
+       // drives result_i; legacy callers still return one result per segment.
+       began<=1;
+       if(PAGE_FENCE && k+1<nseg)begin k<=k+1'b1;state<=READSEG;end
+       else state<=WAITRES;
+     end
    WAITRES:begin if(cancel_i)killed<=1;
      if(result_i)begin if(error_i || killed || cancel_i)finish(1);
        else if(k+1==nseg)state<=PUBLISHED;

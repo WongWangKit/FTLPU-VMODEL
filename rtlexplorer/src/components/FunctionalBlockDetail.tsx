@@ -147,6 +147,7 @@ export default function FunctionalBlockDetail({ block, nodes, drillInterfaces, p
       {!current.parentId && (block.kind === 'mem' || block.kind === 'sxm' || block.kind === 'vxm') && <FuArchitectureOverview
         key={`${block.kind}:${block.regionId}`}
         kind={block.kind}
+        fifoSxm={fuDefinition?.name === 'lpu_sxm_fifo_execution'}
         block={block}
         nodes={nodeMap}
         onNavigate={navigate}

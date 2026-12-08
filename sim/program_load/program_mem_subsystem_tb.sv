@@ -15,11 +15,16 @@ logic [104*32-1:0] instruction,issue_cycle;
 logic ready,idle,frontend_fault,conflict;
 logic [5:0] code;
 integer ticks=0,seen0=0,seen1=0,produced=0;
+wire [103:0] bank_ready;
+assign pready=bank_ready[queue_id];
 lpu_mem_subsystem #(.IMEM_DEPTH(8),.DEPTH_ROWS(32),.ACTIVE_COLUMNS(4)) dut(
  .clk_i(clk),.rst_ni(rst),.program_reset_i(1'b0),.run_i(run),.schedule_cycle_i(cycle),
  .qctl_active_i('0),.qctl_scheduler_enable_i('0),.qctl_schedule_cycle_i('0),
- .program_valid_i(pvalid),.program_ready_o(pready),.program_control_i(control),.program_queue_id_i(queue_id),
- .program_address_i(address),.program_data_i(data),.program_strb_i(4'h7),.program_last_i(plast),.program_error_o(perror),
+ .bank_valid_i(104'(pvalid)<<queue_id),.bank_ready_o(bank_ready),.bank_ctl_i({7{control==PROGRAM_LOAD_PRIME}}),
+ .bank_addr_i({7{address}}),.bank_data_i({7{data}}),.bank_strb_i({7{4'h7}}),.bank_last_i({7{plast}}),
+ .program_error_o(perror),.ib('0),.dma_req_i(1'b0),.dma_write_i(1'b0),.dma_bank_i('0),.dma_stream_i('0),
+ .dma_row_i('0),.dma_wdata_i('0),.miu_v('0),.miu_w('0),.miu_lease('0),.miu_bank('0),.miu_sr('0),
+ .miu_row('0),.miu_payload('0),.wt_cmd_valid_i('0),.wt_cmd_i('0),.wt_valid_i('0),.wt_data_i('0),.wt_target_i('0),
  .local_issue_valid_o(issue_valid),.local_issue_instruction_o(instruction),.local_issue_cycle_o(issue_cycle),
  .frontends_ready_o(ready),.frontends_idle_o(idle),.frontend_fault_o(frontend_fault),.frontend_fault_code_o(code),
  .east_edge_valid_i('0),.east_edge_data_i('0),.east_edge_valid_o(),.east_edge_data_o(),

@@ -54,13 +54,13 @@ def draw(r,p,v,edge,mods,head):
         if both:r[-1].set('style',r[-1].get('style')+';startArrow=block;startFill=1;')
     def side(a,b,control=False,both=False):
         line(a,b,(1,.5),(0,.5),control=control,both=both)
-    T='lpu_top';F=member(T,'u_fu_subsystems');P=member(T,'u_program_control');L=member(P,'u_program_loader')
+    T='lpu_top';F=member(T,'u_half');P=member(T,'u_program_control');L=member(P,'u_program_loader')
     cell('paper',0,0,W,H,'','strokeColor=none;fillColor='+paper)
     cell('rule',0,0,W,7,'','strokeColor=none;fillColor='+teal)
     txt('brand',36,19,1100,24,'LPU   /   RTL CONNECTION ATLAS     ·     01  系统总览',14,teal,True)
     txt('title',34,48,1360,54,'从 Host 到执行阵列',38,navy,True)
-    txt('subtitle',37,108,1750,25,'lpu_top   /   13 个直属实例。实框按 RTL 归属嵌套；虚框为接口或阅读分组。下方展示原生执行路径，不代表所有参数分支同时启用。',16)
-    txt('rev',1520,36,280,32,'VMODEL   /   '+head[:7],17,muted,True,'right')
+    txt('subtitle',37,108,1750,25,'lpu_top   /   两侧各一个半球；VXM、QCTL 及 DMA 直属顶层。实框按 RTL 归属嵌套；虚框为接口或阅读分组。下方展示原生执行路径，不代表所有参数分支同时启用。',16)
+    txt('rev',1460,36,340,32,'VMODEL 工作树   /   HEAD '+head[:7],17,muted,True,'right')
     card('host',48,157,302,57,'Host · 程序与生命周期','command write  /  load  /  start  /  reset','#F0F3F7',bound=True)
     card('axiport',649,157,205,57,'外部 AXI 主接口','m_axi_*    ·    AR/R · AW/W/B','#F0F3F7',link='ddr',bound=True)
     card('iohost',943,157,650,57,'Host · 搬运任务入口','dma_desc_*     /     expert_*     /     peer_cmd_*','#F0F3F7',bound=True)
@@ -109,16 +109,19 @@ def draw(r,p,v,edge,mods,head):
     txt('epoch-note',418,393,434,53,'Epoch 给出 admit_epoch / cancel_transport；执行边界控制同时决定程序启动和数据 DMA 的 data_enable。',15)
     txt('dtag',915,457,470,29,'D   路由 ⇄ MEM：route_req / native_ret，按 route_half 选侧',13,teal,True)
     txt('peopt',1554,474,240,22,'ENABLE_PEER=1 时启用链路',13)
-    inst('cluster',T,'u_fu_subsystems',30,605,1780,483+RELAY_BAND,'FU 集群   /   分发与执行','u_fu_subsystems','#F0F5FA',group=True,link='cluster')
-    line('pc','cluster',(.18,1),((35+.18*325-30)/1780,0),control=True,both=True)
+    card('cluster',30,605,1780,483+RELAY_BAND,'执行区域 · 阅读分组','两个半球 + 中央共享单元','#F0F5FA',group=True,link='cluster',bound=True)
     txt('run',106,557,147,45,'start ↓  /  started、drained ↑',13,violet,True)
     # R0 is nearest the distributor (centre); R6 faces the outer units.
     wrapper=member(F,'u_relay');chain=member(wrapper,'chain');member(chain,'u_relay')
     ranges=relay_ranges(mods,wrapper)
     for k,h,x in [('west',1,59),('east',0,1093)]:
+        inst(k+'half',T,'u_half',33 if h else 1040,687,765,535,
+             '','','#F8FAFC',par='cluster',group=True)
+        txt(k+'half-label',452 if h else 1050,933,280,37,
+            ('西' if h else '东')+'半球 · gen_hemisphere['+str(h)+'].u_half',15,ink,True,'center',par=k+'half')
         dest=k+'-mem';wrap=k+'relay';ch=k+'chain';bus=k+'banks';tail=k+'tail'
-        title=('西侧' if h else '东侧')+'程序分发   /   g_distribute['+str(h)+'].u_relay'
-        card(wrap,x,706,686,218,'','','#FAFCFD',par='cluster',bound=False)
+        title=('西侧' if h else '东侧')+'程序分发   /   u_half.u_relay'
+        card(wrap,x,706,686,218,'','','#FAFCFD',par=k+'half',bound=False)
         txt(k+'name',x+118,709,450,27,title,18,ink,True,'center',par=wrap)
         txt(k+'key',x+92,736,502,21,'chain.gen_relay[i].u_relay    ·    G = group，S = slice，B = 半球内 bank',13,muted,False,'center',par=wrap)
         cell(ch,x+5,761,676,126,'','rounded=0;strokeColor=#B2C3CD;fillColor=#F5F8FB;',wrap)
@@ -148,30 +151,32 @@ def draw(r,p,v,edge,mods,head):
         line('dist',pin,(.74 if h else .85,1),(.5,0),way=[(rootx,y),(tr,y),(tr,687),(entry,687)])
         line(pin,k+'r0')
     txt('epload',1390,570,390,26,'endpoint_load_* ↓   /   endpoint_commit_* ↑',14,teal,True)
-    inst('qctl',F,'u_qctl_fabric',428,624,316,53,'QCTL · 独立队列控制网','u_qctl_fabric   /   ENABLE_QCTL',green,par='cluster',link='qctl')
+    inst('qctl',T,'u_qctl_fabric',428,624,316,53,'QCTL · 独立队列控制网','u_qctl_fabric   /   ENABLE_QCTL',green,par='cluster',link='qctl')
     txt('qctli',41,661,285,24,'QCTL：分区 / 事件  →  队列使能与周期',13,violet,True,par='cluster')
     card('native',775,625,298,61,'原生 MEM 端口 · 按半球选通','dma_req_i / dma_ret_o / dma_rdata_o','#FAFCFD',par='cluster',bound=True)
     line('rt','native',(0,.51),((874-775)/298,0),way=[(874,430.52),(874,608)],both=True)
-    txt('nativeinfo',1110,623,245,56,'数据供给与写回走 MEM 端口，不经过程序 Relay。',15,teal,True,par='cluster')
+    inst('execctl',T,'u_execution_control',1090,624,306,53,'全机启动与排空','u_execution_control',green,par='cluster',link='epoch')
+    line('pc','execctl',(.18,1),(.62,0),way=[(93.5,599),(1279.72,599)],control=True,both=True)
     txt('generate',1413,620,350,66,'下方左右为半球模板：西 h=1、东 h=0。MXM 画原生分支，实例数由 ACTIVE_MXMS 决定。',14,muted,par='cluster')
     # Symmetric lanes reflect instance templates. MEM/VXM frontends are children
     # of those subsystems; MXM/SXM schedulers instead live at cluster level.
     kinds=['mxm','sxm','mem','vxm','mem','sxm','mxm']
     for i,kind in enumerate(kinds):
         x=56+i*252; k='k'+str(i); h=int(i<3); dest=('west-' if h else 'east-')+kind if kind!='vxm' else 'vxm'
-        n={'mem':'u_mem_subsystem','sxm':'u_sxm_subsystem','mxm':'u_execution','vxm':'u_vxm_subsystem'}[kind]
-        typ=member(F,n); container=k+'wrap';fe=k+'fe';core=k+'core'
+        n={'mem':'u_mem_subsystem','sxm':'u_sxm_fifo','mxm':'u_execution','vxm':'u_vxm_subsystem'}[kind]
+        owner=T if kind=='vxm' else F
+        typ=member(owner,n); container=k+'wrap';fe=k+'fe';core=k+'core'
         inside=kind in ('mem','vxm')
         sy=(816 if inside else 948)+RELAY_BAND
-        inst(container,F,n,x,sy,212,1063+RELAY_BAND-sy,kind.upper()+(' · 中央' if i==3 else ' · 西' if h else ' · 东'),
-             'g_native.u_execution' if kind=='mxm' else n,'#E7EFF8',par='cluster',link=dest,group=True)
-        fpar=container if inside else 'cluster'
+        inst(container,owner,n,x,sy,212,1063+RELAY_BAND-sy,kind.upper()+(' · 中央' if i==3 else ' · 西' if h else ' · 东'),
+             'g_native.u_execution' if kind=='mxm' else n,'#E7EFF8',par=('cluster' if inside and kind=='vxm' else ('westhalf' if h else 'easthalf')),link=dest,group=True)
+        fpar=container if inside else ('westhalf' if h else 'easthalf')
         fmod=typ if inside else F
         fn={'mem':'u_frontend','vxm':'u_frontend','sxm':'u_calendar','mxm':'u_issue_frontend'}[kind]
         ft={'mem':'Bank iMEM 前端','vxm':'队列 iMEM 前端','sxm':'SXM 发射日历','mxm':'iMEM / 发射前端'}[kind]
         inst(fe,fmod,fn,x+10,875+RELAY_BAND,192,55,ft,fn,sand,par=fpar,link=dest)
-        cn={'mxm':'u_core','sxm':'u_execution','mem':'u_native_mem','vxm':'u_execution'}[kind]
-        inst(core,typ,cn,x+10,1015+RELAY_BAND,192,40,{'mxm':'矩阵计算核','sxm':'流交换执行核','mem':'原生 MEM / SRF','vxm':'向量执行核'}[kind],cn,blue,par=container,link=dest)
+        cn={'mxm':'u_core','sxm':'boundary','mem':'u_native_mem','vxm':'u_execution'}[kind]
+        inst(core,typ,cn,x+10,1015+RELAY_BAND,192,40,{'mxm':'矩阵计算核','sxm':'双向 SR 边界','mem':'原生 MEM / SRF','vxm':'向量执行核'}[kind],cn,blue,par=container,link=dest)
         if kind=='mem':
             west=bool(h); wx=x+(103 if west else 6)
             inst(k+'wave',typ,'u_mem_wave',wx,949+RELAY_BAND,103,47,'DMA wave','u_mem_wave',blue,par=container,link=dest)

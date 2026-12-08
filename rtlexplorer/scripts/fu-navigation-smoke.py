@@ -17,6 +17,14 @@ def check_default_fu_scale(page):
                 return b.width && b.left >= r.left-1 && b.right <= r.right+1 && b.top >= r.top-1 && b.bottom <= r.bottom+1;
             });
         }""")
+    # ResizeObserver may perform a second fit after the scrollbar settles.
+    page.evaluate("""() => new Promise(resolve => {
+        const pane=document.querySelector('.fu-overview-flow .react-flow__viewport');
+        let last='', stable=0;
+        function tick(){const v=pane.style.transform; stable=v===last?stable+1:0;
+          last=v; if(stable>=6)resolve();else requestAnimationFrame(tick);}
+        requestAnimationFrame(tick);
+    })""")
     before = zoom.inner_text()
     flow.hover()
     page.mouse.wheel(0, 400)
@@ -25,6 +33,33 @@ def check_default_fu_scale(page):
     page.get_by_title("Zoom In", exact=True).click()
     expect(zoom).not_to_have_text(before)
     page.go_back()
+
+
+def verify_editions(page):
+    # If the scanner is down the published topology and pinned FU data still work.
+    requested = []
+    def block_api(route):
+        requested.append(route.request.url)
+        route.abort()
+    page.route("**/api/**", block_api)
+    verify(page)
+    page.goto("http://127.0.0.1:4173/")
+    reference = page.get_by_role("link", name="历史矢量图")
+    expect(page.locator(".atlas-schematic")).to_be_visible()
+    if reference.count():
+        reference.click()
+        expect(page.locator(".atlas-schematic")).to_be_visible()
+        page.locator(".atlas-list button").filter(has_text="西侧 MEM").click()
+        expect(page.locator(".atlas-schematic")).to_be_visible()
+        expect(page.locator(".atlas-tools")).to_contain_text("历史矢量图")
+    assert not requested, requested
+    page.unroute("**/api/**", block_api)
+    mutations = []
+    page.on("request", lambda r: mutations.append(r.url) if r.method == "POST" else None)
+    page.goto("http://127.0.0.1:4173/scan")
+    page.get_by_role("button", name="重新扫描 RTL").click()
+    expect(page.locator(".scan-modal")).to_be_visible()
+    assert not mutations, mutations
 
 
 def verify(page):
@@ -75,7 +110,7 @@ if __name__ == "__main__":
         page = browser.new_page(viewport={"width": 1600, "height": 980})
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
-        verify(page)
+        verify_editions(page)
         assert not errors, errors
-        print("PASS: seven FU routes, graph zoom, interface, frontend, MEM group and browser Back")
+        print("PASS: published/reference views without scan API, separate scan workspace, seven FU routes, graph zoom, interface, frontend, MEM group and browser Back")
 

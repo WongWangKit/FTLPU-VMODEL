@@ -12,8 +12,8 @@ module top_profile_tb;
     (.clk_i(clk),.rst_ni(rst_n),.program_reset_i(1'b0),
      .mem_east_edge_valid_i(ev),.mem_east_edge_data_i(ed),
      .mem_west_edge_valid_i('0),.mem_west_edge_data_i('0));
-  `define CL dut.u_fu_subsystems
-  `define H1 `CL.gen_hemisphere[1]
+  `define CL dut
+  `define H1 `CL.gen_hemisphere[1].u_half
   initial begin
     if (vector_bytes_for_tiles(20)!=320 || lanes_for_tiles(20)!=16 ||
         2*mem_slices_per_side_for_tiles(20)*GROQ_BANKS_PER_SLICE*
@@ -35,9 +35,32 @@ module top_profile_tb;
     end
     #1;
     if (`CL.vxm_to_mem_east_valid !== ev ||
-        `CL.gen_hemisphere[0].u_mem_subsystem.east_edge_data_i[(T*32-1)*64+:64] !== 64'habc000 ||
+        `CL.gen_hemisphere[0].u_half.u_mem_subsystem.east_edge_data_i[(T*32-1)*64+:64] !== 64'habc000 ||
         `H1.u_mem_subsystem.east_edge_data_i[(T*32-1)*64+:64] !== 64'habc001)
       $fatal(1,"hemisphere routing");
+    // Remove the east input before it is sampled; let only the west token
+    // enter a real SR column. After deasserting the input, global drain must
+    // still wait for its internal traversal, then return without a START.
+    ev='0;
+    @(negedge clk);
+    ev[N-1]=1;
+    @(negedge clk); ev='0;
+    begin
+      int observed;
+      observed=0;
+      repeat(32) begin
+        #1;
+        if (|dut.gen_hemisphere[1].u_half.u_mem_subsystem.u_native_mem.state_valid_o) begin
+          if(dut.half_busy!==2'b10 || dut.endpoint_execution_drained!==1'b0)
+            $fatal(1,"west SR still holds a token with east idle; early global drain");
+          observed++;
+        end
+        @(negedge clk);
+      end
+      if(!observed || dut.endpoint_execution_drained!==1'b1)
+        $fatal(1,"west SR was not observed, or failed to drain");
+      $display("WEST_TAIL east idle; west internal SR occupied for %0d sampled cycles",observed);
+    end
     $display("PASS T=2 native dimensions, both last-tile SRF inputs, T=20 paper capacity");
     $finish;
   end

@@ -1,8 +1,8 @@
 `timescale 1ns/1ps
 module program_qctl_tb;
 import lpu_program_load_pkg::*;
-localparam QUEUE_COUNT=2, POOL_DEPTH=8, QUEUE_ENTRY_LIMIT=4;
-localparam QUEUE_ID_WIDTH=1, POOL_ADDRESS_WIDTH=3, ENTRY_COUNT_WIDTH=3, GENERATION_WIDTH=64;
+localparam QUEUE_COUNT=228, POOL_DEPTH=512, QUEUE_ENTRY_LIMIT=16;
+localparam QUEUE_ID_WIDTH=8, POOL_ADDRESS_WIDTH=9, ENTRY_COUNT_WIDTH=5, GENERATION_WIDTH=64;
 logic clk_i;
 logic rst_ni;
 logic clear_i;
@@ -47,8 +47,8 @@ logic all_primed_o;
 logic all_done_o;
 logic fault_o;
 logic [7:0] fault_code_o;
-lpu_qctl_fabric #(
-.QUEUE_COUNT(2),.POOL_DEPTH(8),.QUEUE_ENTRY_LIMIT(4),.CACHE_DEPTH(4),.READ_LATENCY(2)
+lpu_qctl_global_subsystem #(
+.QUEUE_COUNT(QUEUE_COUNT),.POOL_DEPTH(POOL_DEPTH),.QUEUE_ENTRY_LIMIT(QUEUE_ENTRY_LIMIT),.CACHE_DEPTH(4),.READ_LATENCY(2)
 ) dut (.*);
 initial clk_i=0; always #5 clk_i=~clk_i;
 
@@ -62,7 +62,7 @@ always @(posedge clk_i) if(rst_ni)begin
  if(event_valid_i)$display("EVENT ready=%b tag=%0d expected=%0d",event_ready_o,event_tag_i[31:0],wait_event_tag_o[31:0]);
 end
 task automatic rec(input integer addr,cyc,op,operand);
- @(negedge clk_i);load_valid_i=1;load_address_i=3'(addr);load_data_i=qctl_pack_record(32'(cyc),4'(op),32'(operand));
+ @(negedge clk_i);load_valid_i=1;load_address_i=POOL_ADDRESS_WIDTH'(addr);load_data_i=qctl_pack_record(32'(cyc),4'(op),32'(operand));
  do @(posedge clk_i);while(!load_ready_o);
  @(negedge clk_i);load_valid_i=0;
 endtask
@@ -129,12 +129,12 @@ mem_packet_retired_i='0;
  @(negedge clk_i);load_mode_i=0;while(!all_primed_o)@(negedge clk_i);
  event_mask_i=3;event_tag_i=55;event_phase_i=1;event_generation_i=41;event_valid_i=1;
  @(posedge clk_i);ck(event_ready_o,"stale input was not discarded");@(negedge clk_i);event_valid_i=0;run_i=1;
- repeat(3)begin @(posedge clk_i);ck(dut.selected_fire==0,"stale same tag released");end
+ repeat(3)begin @(posedge clk_i);ck(dut.fire==0,"stale same tag released");end
  @(negedge clk_i);event_valid_i=1;event_generation_i=42;
  @(posedge clk_i);ck(event_ready_o,"phase enqueue");@(negedge clk_i);event_valid_i=0;receipt_ready_i=0;
- @(posedge clk_i);ck(dut.selected_fire===2'b11 && scheduler_enable_o===2'b11,"partial phase or extra token edge");
+ @(posedge clk_i);ck(dut.fire===228'd3 && scheduler_enable_o===228'd3,"partial phase or extra token edge");
  @(negedge clk_i);ck(done_o==3 && !all_done_o && receipt_valid_o && receipt_generation_o==42 && receipt_tag_o==55,"missing physical fire receipt");
- begin logic[63:0] stamp;stamp=receipt_cycle_o;repeat(4)begin @(negedge clk_i);ck(receipt_valid_o && receipt_cycle_o==stamp && dut.selected_fire==0,"unstable or duplicated fire");end end
+ begin logic[63:0] stamp;stamp=receipt_cycle_o;repeat(4)begin @(negedge clk_i);ck(receipt_valid_o && receipt_cycle_o==stamp && dut.fire==0,"unstable or duplicated fire");end end
  receipt_ready_i=1;@(negedge clk_i);ck(!receipt_valid_o && all_done_o,"receipt slot not reclaimed");
  // Selected current-generation wrong tag MUST prevent a younger match for that target.
  run_i=0;clear_i=1;@(negedge clk_i);clear_i=0;load_mode_i=1;partition_valid_i=1;partition_queue_i=0;partition_base_i=0;partition_count_i=1;partition_generation_i=43;
@@ -143,7 +143,7 @@ mem_packet_retired_i='0;
  event_phase_i=0;event_generation_i=43;event_mask_i=1;event_valid_i=1;event_tag_i=99;
  @(posedge clk_i);ck(event_ready_o,"HOL setup");@(negedge clk_i);event_tag_i=55;
  @(posedge clk_i);ck(event_ready_o,"HOL second");@(negedge clk_i);event_valid_i=0;run_i=1;
- repeat(8)begin @(posedge clk_i);ck(wait_event_blocked_o[0] && !dut.selected_fire && !scheduler_enable_o[0],"young matching tag bypassed wrong-tag head");end
+ repeat(8)begin @(posedge clk_i);ck(wait_event_blocked_o[0] && !dut.fire && !scheduler_enable_o[0],"young matching tag bypassed wrong-tag head");end
  $display("PASS QCTL shared pool, prime, WAIT_EVENT/NOTIFY/SYNC/MEM_PACKET");$finish;
 end
 endmodule

@@ -35,11 +35,8 @@ package lpu_program_load_pkg;
 		PROGRAM_TARGET_VXM = 4'd4,
 		PROGRAM_TARGET_SXM_TRANSPOSE = 4'd5,
 		PROGRAM_TARGET_SXM_PERMUTE = 4'd6,
-		PROGRAM_NATIVE_WEIGHT = 4'd7, PROGRAM_NATIVE_PARAM = 4'd8,
-		PROGRAM_NATIVE_DEQUANT = 4'd9, PROGRAM_NATIVE_COMPUTE = 4'd10,
-		PROGRAM_NATIVE_BACKEND = 4'd11,
 		PROGRAM_MACRO_PARAM = 4'd12, PROGRAM_MACRO_BACKEND = 4'd13,
-		PROGRAM_VXM_RAW96 = 4'd14, // internal route: host target 4, encoding 0
+
 		PROGRAM_PEER_IMEM = 4'd15 // internal sink for v41 native 96-bit endpoint/paired MEM images
 	} lpu_program_target_kind_e;
 
@@ -84,8 +81,6 @@ package lpu_program_load_pkg;
     logic [3:0] k;logic [1:0] enc;
     begin k=alias_kind;enc=0;
       case(alias_kind)
-        7:begin k=1;enc=1;end 8:begin k=7;enc=1;end 9:begin k=2;enc=1;end
-        10:begin k=3;enc=1;end 11:begin k=8;enc=1;end
         12:k=7;13:k=8;14:begin k=4;enc=2;end 15:k=9;default:;
       endcase
       return {enc,scope==PROGRAM_SCOPE_WEST,k,idx};
@@ -94,14 +89,12 @@ package lpu_program_load_pkg;
   function automatic logic transfer_legal(input logic [14:0] key);
     case(key[14:13])
       0:return key[11:8]<=9;
-      1:return key[11:8] inside {1,2,3,7,8};
       2:return key[11:8]==4;
       default:return 0;
     endcase
   endfunction
   function automatic logic [3:0] endpoint_kind(input logic [14:0] key);
     case({key[14:13],key[11:8]})
-      6'h11:return 7;6'h17:return 8;6'h12:return 9;6'h13:return 10;6'h18:return 11;
       6'h07:return 12;6'h08:return 13;6'h24:return 14;6'h09:return 15;
       default:return key[11:8];
     endcase

@@ -21,7 +21,10 @@ names='''u_program_control 程序控制 load
 u_program_axi_read 程序读适配 axi
 u_shared 共享 AXI axi
 u_data 数据 DMA data
-u_fu_subsystems FU 集群 cluster
+u_half 东西半球实例 cluster
+u_execution_control 全局启动与退休 epoch
+u_compat_frontend 中央兼容指令入口 vxm
+u_stream_bridge 被动 VXM 边界 vxm
 u_epoch 生命周期控制 epoch
 u_expert 专家装载 weights
 u_weight_schedule 权重调度 weights
@@ -59,7 +62,7 @@ u_calendar SXM 发射日历 -
 u_qctl_fabric QCTL 网络 qctl
 u_vxm_subsystem 中央 VXM vxm
 u_mem_subsystem 区域 MEM -
-u_sxm_subsystem 区域 SXM -
+u_sxm_fifo FIFO 转置与段旋转 -
 u_frontend 本地前端 -
 u_mem_wave DMA 波次 -
 u_native_mem 原生存储与流接口 -
@@ -71,7 +74,7 @@ u_backend 累加与结果输出 -
 u_instruction_controller 顺序指令控制 -'''
 N={s.split()[0]:tuple(s.split(' ',1)[1].rsplit(' ',1)) for s in names.splitlines()}
 top={i['name'] for i in mods['lpu_top']['instances']}
-assert top=={k for k in N if k in [src[t] for t in 'PC PA AX DA EX WS PE FU RT WA CT AD EP'.split()]}, 'Top changed: review paths first'
+assert top=={'u_vxm_subsystem','u_qctl_fabric','u_execution_control','u_compat_frontend','u_stream_bridge'} | {k for k in N if k in [src[t] for t in 'PC PA AX DA EX WS PE FU RT WA CT AD EP'.split()]}, 'Top changed: review paths first'
 E=ET.SubElement
 NAVY='#172B57'; TEAL='#176D70'; MUTED='#526982'; CTRL='#70528A'; BG='#F7F9FC'
 def htmltext(s,sz,color=NAVY,bold=False):

@@ -1,3 +1,4 @@
+import { manualMode, frozenSourceNotice } from '../edition'
 import { useEffect, useMemo, useState } from 'react'
 import type {
   HierarchyEdge,
@@ -51,6 +52,7 @@ function SourceViewer({ file, line }: { file: string; line: number | null }) {
     const controller = new AbortController()
     setSource(null)
     setError('')
+    if (manualMode) { setError(frozenSourceNotice); return }
     fetch(`/api/source?file=${encodeURIComponent(file)}&line=${line ?? 1}`, { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error((await response.json()).error ?? '无法读取源码')

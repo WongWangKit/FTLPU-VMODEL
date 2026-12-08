@@ -4,6 +4,8 @@
 
 ## 产品路径
 
+在当前层级中，两侧都是 `lpu_top.gen_hemisphere[h].u_half`（0 东、1 西）；T/P 的取指、发射和 FIFO 执行核归各自半球。共享 AXI、程序控制和中央 VXM 保留在顶层。这里只改变模块归属，下列发射拍和数据路径契约不变。
+
 DDR → 既有共享 AXI / Instruction DMA → Program Relay → 半球的 SXM T/P 队列 → 本地解码、按逻辑周期发射 → `lpu_sxm_fifo_execution` → SR → MEM 或相邻 FU。两档各半球各队列 iMEM 默认为 1024 个 96 位字。没有第二套 AXI，也没有并行挂着的 Triangle。旧核源文件留给历史独测，已从产品清单移出。
 
 | 操作 | 数据与发射规则（相对 issue 拍 C，s 是目的 superlane） |

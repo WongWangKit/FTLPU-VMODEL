@@ -19,7 +19,6 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
  bit page_last=0,part=0,load_rec=0,cfg=0;
  integer mode=0;
  wire t4_mode=PEER_TEST && (mode>=42 && mode<=49);
- bit g5_compat;
  wire native_files=t4_mode || PAIR_NODE || mode==60;
  integer p0_read_src=0;
  bit hold_bid1=0;
@@ -73,7 +72,7 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
  wire pready,pbusy,pdone,perror,prready,pcredit,ptvalid;wire [2:0] plane;wire [4:0] pout_sr;
  logic [W-1:0] pin;wire [W-1:0] pout;
  int ph,pb;
- lpu_top #(.TRANSPORT_WAVE(TRANSPORT_MATRIX_WAVE),.PRODUCT_PROFILE(PEER_FULL),.ENABLE_PEER(PEER_TEST),.LEGACY_MXM(!PEER_FULL),.ENABLE_QCTL(PAGE_TEST),.PROGRAM_COMMAND_DEPTH(PEER_TEST?32:(FORMAL_PROJECTION?128:8)),
+ lpu_top #(.TRANSPORT_WAVE(TRANSPORT_MATRIX_WAVE),.PRODUCT_PROFILE(PEER_FULL),.ENABLE_PEER(PEER_TEST),.ENABLE_QCTL(PAGE_TEST),.PROGRAM_COMMAND_DEPTH(PEER_TEST?32:(FORMAL_PROJECTION?128:8)),
     .PROGRAM_MEM_IMEM_DEPTH(PRODUCT_ROWS?lpu_pkg::dma_mixed_mem_imem_depth(V):8),
     .PROGRAM_MXM_IMEM_DEPTH(PRODUCT_ROWS?lpu_pkg::dma_mixed_mxm_imem_depth(V):8),
     .T(V/8),.MEM_DEPTH_ROWS(PRODUCT_ROWS?0:64),.ACTIVE_MEM_COLUMNS(PRODUCT_ROWS?PRODUCT_COLUMNS:(FORMAL_PROJECTION?52:(BG_TEST?8:4))),.ENABLE_STATIC_WEIGHTS(BG_TEST),.ENABLE_SXM_VXM_EXECUTION(PEER_FULL),
@@ -83,7 +82,11 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
     .peer_busy_o(pbusy),.peer_result_o(pdone),.peer_error_o(perror),.peer_result_ready_i(pack),
     .peer_result_lane_o(plane),.peer_result_sr_o(pout_sr),.peer_rx_valid_i(PAIR_NODE?pair_valid_i:prx),.peer_rx_data_i(PAIR_NODE?pair_data_i:pin),
     .peer_rx_ready_o(prready),.peer_rx_credit_o(pcredit),.peer_tx_data_o(pout),.peer_tx_valid_o(ptvalid),.peer_tx_ready_i(PAIR_NODE?pair_ready_i:ptready),
-    .clk_i,.rst_ni,.dma_page_last_i(page_last),.dma_page_generation_i(desc_gen),
+    .clk_i,.rst_ni(rst_ni),.dma_page_last_i(page_last),.dma_page_generation_i(desc_gen),
+    .miu_ctrl_i('0),.miu_bank_lease_i('0),.miu_sr_lease_i('0),
+    .miu_icmd_ready_i('0),.miu_icmd_error_i('0),.miu_iwrite_ready_i('0),.miu_iwrite_error_i('0),
+    .miu_p_ready_i(1'b0),.miu_p_rvalid_i(1'b0),.miu_p_rsp_i('0),
+    .miu_axi_i('{default:'0}),
     .dma_indexed_i(ixload),.dma_index_addr_i(ixaddr),.dma_row_limit_i(ixlimit),
     .expert_clear_i(eclear),.expert_word_valid_i(ewr),.expert_word_i(eword),
     .expert_count_i(11'd2),.expert_segment_count_i(mode==38?9'd32:9'd3),.expert_config_ready_o(ecfg),
@@ -112,8 +115,8 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
     .program_dependencies_ready_i(1'b1),.program_command_write_valid_i(cmdv),.program_command_write_ready_o(cmdr),
     .program_command_write_address_i(idx),.program_command_write_opcode_i(op),.program_command_write_source_address_i((FORMAL_PROJECTION || native_files)?form_src:64'h8005),
     .program_command_write_byte_count_i((FORMAL_PROJECTION || native_files)?form_size:48),.program_command_write_target_kind_i((FORMAL_PROJECTION || native_files)?form_kind:PROGRAM_TARGET_MEM),
-    .program_command_write_global_queue_id_i((FORMAL_PROJECTION || native_files)?form_q:8'(read_b_image)),.program_command_write_format_i((FORMAL_PROJECTION && form_kind!=0 || mode==60 && g5_compat && form_kind==4)?PROGRAM_FORMAT_128:PROGRAM_FORMAT_96),
-    .program_command_write_encoding_mode_i((t4_mode || PAIR_NODE || mode==60 && g5_compat && form_kind==4)?PROGRAM_ENCODING_NATIVE:2'd0),.program_command_write_imem_base_address_i(0),
+    .program_command_write_global_queue_id_i((FORMAL_PROJECTION || native_files)?form_q:8'(read_b_image)),.program_command_write_format_i((FORMAL_PROJECTION && form_kind!=0)?PROGRAM_FORMAT_128:PROGRAM_FORMAT_96),
+    .program_command_write_encoding_mode_i((t4_mode || PAIR_NODE)?PROGRAM_ENCODING_NATIVE:2'd0),.program_command_write_imem_base_address_i(0),
     .program_command_write_image_first_i(1'b1),.program_command_write_image_last_i(1'b1),
     .program_command_write_expected_word_count_i((FORMAL_PROJECTION || native_files)?form_words:4),.program_command_write_jump_address_i(0),
     .program_load_start_valid_i(ldv),.program_load_start_ready_o(ldr),.program_load_start_command_count_i((FORMAL_PROJECTION || native_files)?form_ncmd:(p0_end_only?1:4)),
@@ -215,16 +218,16 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
  // For case 16, the real MEM ICU reads A:row3 during B's outstanding DDR
  // read. Observe the registered native result, not just the issue signal.
  for(genvar tile=0;tile<V/8;tile++)begin: g_active_read
-   wire rv_b=dut.u_fu_subsystems.gen_hemisphere[0].u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[0].u_slice.gen_bank[1].u_logical_bank.gen_leaf[tile].u_leaf.read_valid_o;
-   wire [63:0] rd_b=dut.u_fu_subsystems.gen_hemisphere[0].u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[0].u_slice.gen_bank[1].u_logical_bank.gen_leaf[tile].u_leaf.read_data_o;
+   wire rv_b=dut.gen_hemisphere[0].u_half.u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[0].u_slice.gen_bank[1].u_logical_bank.gen_leaf[tile].u_leaf.read_valid_o;
+   wire [63:0] rd_b=dut.gen_hemisphere[0].u_half.u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[0].u_slice.gen_bank[1].u_logical_bank.gen_leaf[tile].u_leaf.read_data_o;
    // STORE readback uses this exact same leaf but reads rows 3,6,9.
    // Here observe only the FU's row-3 read; STORE has its own byte oracle.
    always @(negedge clk_i)if((mode==17 || mode==31) && read_b_image && !dut.dma_busy_o && rv_b)begin
      for(int b=0;b<8;b++)if(rd_b[8*b+:8]!==mem[(mode==31?p0_read_src:4096)+8*tile+b])$fatal(1,"successor read wrong B payload");
      if(tile==V/8-1)b_observed=1;
    end
-   wire rv_a=dut.u_fu_subsystems.gen_hemisphere[0].u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[0].u_slice.gen_bank[0].u_logical_bank.gen_leaf[tile].u_leaf.read_valid_o;
-   wire [63:0] rd_a=dut.u_fu_subsystems.gen_hemisphere[0].u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[0].u_slice.gen_bank[0].u_logical_bank.gen_leaf[tile].u_leaf.read_data_o;
+   wire rv_a=dut.gen_hemisphere[0].u_half.u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[0].u_slice.gen_bank[0].u_logical_bank.gen_leaf[tile].u_leaf.read_valid_o;
+   wire [63:0] rd_a=dut.gen_hemisphere[0].u_half.u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[0].u_slice.gen_bank[0].u_logical_bank.gen_leaf[tile].u_leaf.read_data_o;
    always @(negedge clk_i)if(mode==41 && rv_a && !busy)begin
      for(int b=0;b<8;b++)if(rd_a[8*b+:8]!==mem[SRC+8*tile+b])$fatal(1,"native compute read corrupted");
      if(tile==V/8-1)overlap_return=1;
@@ -244,14 +247,14 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
    for(genvar k=0;k<V/8;k++)begin: g_oracle_tile
      always @(negedge clk_i)if(rst_ni && done && !err && !store && mode!=8 && mode<13 && hem==h)begin
        for(int v=0;v<N;v++)for(int b=0;b<8;b++)
-         if(dut.u_fu_subsystems.gen_hemisphere[h].u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[S].u_slice.gen_bank[B].u_logical_bank.gen_leaf[k].u_leaf.mem_array[3+v][8*b+:8]
+         if(dut.gen_hemisphere[h].u_half.u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[S].u_slice.gen_bank[B].u_logical_bank.gen_leaf[k].u_leaf.mem_array[3+v][8*b+:8]
              !==gold[(h*N+v)*V+8*k+b])$fatal(1,"physical MEM mismatch h=%0d slice=%0d bank=%0d row=%0d tile=%0d byte=%0d",h,S,B,3+v,k,b);
      end
    end
  end
  integer ptiles=0,preturns=0,pcredits=0,pfires=0;
  if(PEER_TEST) begin: gen_peer_checks
-   wire [(V/8)*32-1:0] wvalid=dut.u_fu_subsystems.gen_hemisphere[PEER_SIDE].u_mem_subsystem.u_mem_wave.west_valid;
+   wire [(V/8)*32-1:0] wvalid=dut.gen_hemisphere[PEER_SIDE].u_half.u_mem_subsystem.u_mem_wave.west_valid;
    always @(posedge clk_i) if(rst_ni && (mode==40 || mode==41))begin
      if(t==10 || t==24 || t==100 || (pcmd && pready) || (dv && dr))
        $display("OWNER t=%0d ldr=%b ctrl=%b admit=%b drain=%b startwait=%b running=%b programfault=%b code=%h data_en=%b chan_ready=%b owner=%b page=%b%b legal=%b isolated=%b active=%b res=%b src=%h",t,ldr,dut.control_load_ready,dut.admit_epoch,dut.endpoint_execution_drained,dut.start_wait,dut.program_running_o,fault,dut.program_fault_code_o,dut.u_data.enable_i,dut.ch_ready,pbusy,dut.page_pending,dut.page_armed,dut.ordinary_ok,dut.dma_isolated_o,dut.u_data.active,dut.result_v,addr);
@@ -272,7 +275,7 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
  integer t4_wtiles=0,t4_txret=0,t4_rxret=0,t4_credit=0,t4_loadwords=0;
  integer t4_commit=-1,t4_consume=-1,t4_outs=0;
  if(PEER_TEST)begin:g_t4_monitor
-   wire [(V/8)*32-1:0] wbus=dut.u_fu_subsystems.gen_hemisphere[0].u_mem_subsystem.u_mem_wave.west_valid;
+   wire [(V/8)*32-1:0] wbus=dut.gen_hemisphere[0].u_half.u_mem_subsystem.u_mem_wave.west_valid;
    always @(posedge clk_i)if(rst_ni && t4_mode)begin
      if(t>1000 || pcmd || pdone)$fatal(1,"T4 timeout/host bypass state=%d fault=%d code=%d complete=%d primed=%b",dut.u_peer_subsystem.g_peer.u_program.state,fault,dut.program_fault_code_o,dut.program_load_complete_o,dut.u_peer_subsystem.g_peer.u_program.primed);
      if(dut.ip_fault && mode==42)$fatal(1,"T4 unexpected fault tx_ok=%b rx_ok=%b schedule=%b p=%b prime=%b words=%d",dut.u_peer_subsystem.g_peer.u_program.tx_ok,dut.u_peer_subsystem.g_peer.u_program.rx_ok,dut.u_peer_subsystem.g_peer.u_program.schedule_ok,dut.u_peer_subsystem.g_peer.u_program.present,dut.u_peer_subsystem.g_peer.u_program.primed,dut.u_peer_subsystem.g_peer.u_program.words);
@@ -295,7 +298,7 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
      if(mode!=42 && (dut.ip_req || ptvalid || pgack))$fatal(1,"bad image launched");
    end
    for(genvar k=0;k<V/8;k++)begin:g_leaf
-     `define T4LEAF dut.u_fu_subsystems.gen_hemisphere[0].u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[0].u_slice.gen_bank[0].u_logical_bank.gen_leaf[k].u_leaf
+     `define T4LEAF dut.gen_hemisphere[0].u_half.u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[0].u_slice.gen_bank[0].u_logical_bank.gen_leaf[k].u_leaf
      always @(posedge clk_i)if(rst_ni && t4_mode && dut.ip_busy && `T4LEAF.cmd_valid_i)begin
        if(`T4LEAF.cmd_row_i==4 && `T4LEAF.cmd_opcode_i==1)begin
          if(!`T4LEAF.stream_valid_i || `T4LEAF.cmd_stream_idx_i!=19)$fatal(1,"RX leaf");
@@ -398,23 +401,19 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
    logic [287:0] bufbits;logic [383:0] macro_img;logic [31:0] inst;
    int pc,strm,due,rr_cycle,wr_cycle;
    if(V!=32 || !PEER_FULL || PRODUCT_ROWS!=8192)$fatal(1,"requires mixed32 product");
-   g5_compat=$test$plusargs("NATIVE_VECTOR");rr_cycle=g5_compat?13:15;wr_cycle=g5_compat?21:23;
+   rr_cycle=15;wr_cycle=23;
    void'($value$plusargs("RD_C=%d",rr_cycle));void'($value$plusargs("WR_C=%d",wr_cycle));
    $readmemh("queues.hex",qimage);$readmemh("input.hex",src_fp);$readmemh("fp_golden.hex",expected_fp);
    pc=0; publish=0;
-   for(int k=0;k<(g5_compat?13:14);k++)begin
+   for(int k=0;k<14;k++)begin
      form_kind=k>=12?4:0;form_q=k<8?k:k<12?104+(k-8):k-12;
-     form_src=32768+64*k;form_size=k<12?48:g5_compat?64:24;form_words=form_size/((g5_compat && k==12)?16:12);
+     form_src=32768+64*k;form_size=k<12?48:24;form_words=form_size/12;
      if(k<12)begin
        strm=k<8?((k/4)*16+k%4):(((k-8)/2)*8+k%2);
        due=k<8?rr_cycle:wr_cycle;inst=((k<8?3:6)<<15)|(strm<<3)|(k<8?32'h100:1);
        bufbits=0;bufbits[3+:32]=due;bufbits[35+:13]=inst[27:15];bufbits[49]=1;bufbits[50+:32]=inst;
        bufbits[82+:32]=1;bufbits[114+:32]=1;bufbits[178+:32]=1;bufbits[210+:32]=1;bufbits[274+:2]=1;
        macro_img={bufbits,96'h17};for(int b=0;b<48;b++)mem[form_src+b]=macro_img[8*b+:8];
-     end else if(g5_compat)begin
-       logic [255:0] cfg_event,issue_event;cfg_event={64'd0,32'd0,32'd2,128'h10000000000000000};
-       issue_event={64'd0,32'd0,32'd12,128'h403};
-       for(int b=0;b<32;b++)begin mem[form_src+b]=cfg_event[8*b+:8];mem[form_src+32+b]=issue_event[8*b+:8];end
      end else for(int b=0;b<24;b++)mem[form_src+b]=qimage[k-12][8*b+:8];
      command(pc++,PROGRAM_LOADER_LOAD_IMEM);command(pc++,PROGRAM_LOADER_COMMIT_QUEUE);
    end
@@ -433,10 +432,10 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
      for(int b=0;b<V;b++)if(mem[addr+b]!==8'(expected_fp[(b/8)*16+(k/2)*8+b%8]>>(8*(k%2))))
        $fatal(1,"DDR FP16 mismatch plane=%0d byte=%0d actual=%h expected=%h",k,b,mem[addr+b],expected_fp[(b/8)*16+(k/2)*8+b%8]);
    end
-   $display("PASS product DDR FP16 NEG: 64 golden results, 8 input LOADs, 4 output STOREs, programAR=%0d dataAR=%0d AW=%0d B=%0d compatibility=%b",np,nr,nw,nb,g5_compat);$finish;
+   $display("PASS product DDR FP16 NEG: 64 golden results, 8 input LOADs, 4 output STOREs, programAR=%0d dataAR=%0d AW=%0d B=%0d",np,nr,nw,nb);$finish;
  endtask
  if(PEER_FULL)begin:g_fp16_events
-   `define V1_RAW dut.u_fu_subsystems.gen_vxm_execution.u_vxm_subsystem
+   `define V1_RAW dut.gen_vxm_execution.u_vxm_subsystem
    always @(posedge clk_i)if(mode==60 && rst_ni && dut.program_running_o)
      $display("G5 pipeline C%0d configSet=%h dispatched=%h fire=%b cfgLoad=%b execute=%b/%b phase=%h consumed=%h produced=%h",dut.program_schedule_cycle_o,`V1_RAW.configured,`V1_RAW.dispatch_valid,`V1_RAW.command_fire,`V1_RAW.config_load,`V1_RAW.execute_valid,`V1_RAW.execute_ready,`V1_RAW.repeat_phase,`V1_RAW.u_execution.tile_stream_consumed,`V1_RAW.u_execution.produced_valid);
    always @(posedge clk_i)if(mode==60 && rst_ni && dut.program_running_o && (`V1_RAW.command_fire || `V1_RAW.config_load || `V1_RAW.execute_valid))
@@ -448,8 +447,8 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
      if(rv && rr)$display("G5 R edge=%0d id=%0d last=%b resp=%b",t,rid,rl,rresp);
      if(awv && awr)$display("G5 AW edge=%0d id=%0d address=%h",t,awid,awaddr);
      if(bv && br)$display("G5 B edge=%0d id=%0d resp=%b",t,bid,bresp);
-     for(int h=0;h<2;h++)if(dut.u_fu_subsystems.sink_valid_i[h] && dut.u_fu_subsystems.sink_ready_o[h])
-       $display("G5 relay edge=%0d half=%0d control=%b target=%0d q=%0d addr=%0d last=%b",t,h,dut.u_fu_subsystems.sink_control_i[h],dut.u_fu_subsystems.sink_target_kind_i[4*h+:4],dut.u_fu_subsystems.sink_queue_id_i[8*h+:8],dut.u_fu_subsystems.sink_imem_address_i[17*h+:17],dut.u_fu_subsystems.sink_last_i[h]);
+     for(int h=0;h<2;h++)if(dut.central_fire[h])
+       $display("G5 relay edge=%0d half=%0d control=%b target=%0d q=%0d addr=%0d last=%b",t,h,dut.central_control[h],dut.central_target_kind[4*h+:4],dut.central_queue_id[8*h+:8],dut.central_imem_address[17*h+:17],dut.central_last[h]);
      if(`V1_LD.east_commit_fire || `V1_LD.west_commit_fire)$display("G5 commit edge=%0d east=%b west=%b total_before=%0d",t,`V1_LD.east_commit_fire,`V1_LD.west_commit_fire,`V1_LD.committed_word_count_o);
      if(last_word_level!=int'(`V1_LD.u_load_path.u_word_fifo.level_o) || last_cfg_level!=int'(`V1_LD.u_load_path.u_config_fifo.level_o) || last_context_level!=int'(`V1_RAW.gen_queue[0].u_frontend.u_context_fifo.level_o))begin
        last_word_level=int'(`V1_LD.u_load_path.u_word_fifo.level_o);last_cfg_level=int'(`V1_LD.u_load_path.u_config_fifo.level_o);last_context_level=int'(`V1_RAW.gen_queue[0].u_frontend.u_context_fifo.level_o);
@@ -468,7 +467,7 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
      else $fatal(1,"unexpected G5 MEM queue %0d",q);
      if(dut.local_mem_issue_instruction[q*32+:32]!==32'(expected_word))$fatal(1,"G5 MEM opcode queue=%0d",q);
    end
-   if(dut.program_running_o)$display("G5 edge=%0d cycle=%0d memissue=%h in=%h out=%h westIn=%h writeFault=%h",t,dut.program_schedule_cycle_o,dut.local_mem_issue_valid,dut.u_fu_subsystems.mem_to_vxm_west_valid,dut.u_fu_subsystems.vxm_to_mem_east_valid,dut.u_fu_subsystems.gen_hemisphere[1].u_mem_subsystem.u_native_mem.state_valid_o[127:0],dut.mem_fault_o);
+   if(dut.program_running_o)$display("G5 edge=%0d cycle=%0d memissue=%h in=%h out=%h westIn=%h writeFault=%h",t,dut.program_schedule_cycle_o,dut.local_mem_issue_valid,dut.mem_to_vxm_west_valid,dut.vxm_to_mem_east_valid,dut.gen_hemisphere[1].u_half.u_mem_subsystem.u_native_mem.state_valid_o[127:0],dut.mem_fault_o);
    if(fault || t>4000)$fatal(1,"G5 fault/stall edge=%0d code=%d ready=%b nload=%0d",t,dut.program_fault_code_o,progready,np);
  end
  task automatic peer_result(bit bad);
@@ -488,7 +487,7 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
  wire pwave=dut.peer_req&&dut.peer_ready,dwave=dut.mem_req&&dut.mem_ready;
  wire real_peer=dut.WAVE?(dut.wave_live && dut.wave_peer):pbusy;
  for(genvar hh=0;hh<2;hh++)for(genvar bb=0;bb<2;bb++)for(genvar tt=0;tt<V/8;tt++)begin:g_perf_leaf
-   `define PERF_L dut.u_fu_subsystems.gen_hemisphere[hh].u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[1].u_slice.gen_bank[bb].u_logical_bank.gen_leaf[tt].u_leaf
+   `define PERF_L dut.gen_hemisphere[hh].u_half.u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[1].u_slice.gen_bank[bb].u_logical_bank.gen_leaf[tt].u_leaf
    always @(posedge clk_i)if(measure && `PERF_L.cmd_valid_i)begin
       int id,r;id=real_peer?opid:od;r=`PERF_L.cmd_row_i;
       if(id<0 || hreq[id]!=hh || bk[id]!=bb+2 || r<rowid[id] || r>=rowid[id]+cnt[id])$fatal(1,"unowned leaf");
@@ -501,7 +500,7 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
    `undef PERF_L
  end
  for(genvar hh=0;hh<2;hh++)begin
-  wire [4*V-1:0] wbus=dut.u_fu_subsystems.gen_hemisphere[hh].u_mem_subsystem.u_mem_wave.west_valid;
+  wire [4*V-1:0] wbus=dut.gen_hemisphere[hh].u_half.u_mem_subsystem.u_mem_wave.west_valid;
   always @(posedge clk_i)if(measure && real_peer && |wbus)begin
     if(hh!=dut.peer_hem || !$onehot(wbus))$fatal(1,"peer SR inject");for(int k=0;k<V/8;k++)if(wbus[32*k+:32] && wbus[32*k+:32]!=(1<<19))$fatal(1,"alias");
   end
@@ -663,28 +662,22 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
  string fk[96];bit [7:0] expected[FORMAL_PROJECTION?262144:1],expected_b[FORMAL_PROJECTION?262144:1];logic [543:0] weight_cmd[16];
  int bq[64];
  if(FORMAL_PROJECTION)begin: gen_output_probe
-   for(genvar h=0;h<2;h++)for(genvar m=0;m<2;m++)for(genvar c=0;c<V/8;c++)begin: g_bank_trace
-     `define COL dut.u_fu_subsystems.gen_hemisphere[h].gen_mxm[m].g_legacy.u_mxm_subsystem.u_execution.gen_vector.u_array.gen_bank[c].active_bank
-     always @(posedge clk_i)if($test$plusargs("MXM_TRACE") && rst_ni && (`COL.reading || `COL.writing))begin
-       $display("BANK %0d %0d %0d %0d %b%b %h %b%b %h",$time/10,h,m,c,`COL.writing,`COL.reading,`COL.addr,`COL.clear_value,`COL.emit_result,`COL.out_value);
+   for(genvar h=0;h<2;h++)for(genvar m=0;m<lpu_pkg::mxms_per_hemisphere(V/8);m++)begin:g_bank_trace
+     `define EXEC dut.gen_hemisphere[h].u_half.gen_mxm[m].g_native.u_execution
+     always @(posedge clk_i)if(rst_ni && dut.program_running_o)begin
+       if($isunknown(`EXEC.bank_write) || ((|`EXEC.bank_write) && $isunknown(`EXEC.core_fault)))
+         $fatal(1,"unknown bank write/acceptance at cycle %0d",dut.program_schedule_cycle_o);
+       if($test$plusargs("MXM_TRACE") && ((|`EXEC.bank_write) || (|`EXEC.rv)))
+         $display("BANK h=%0d m=%0d t=%0d write=%b result_valid=%b data=%h",h,m,dut.program_schedule_cycle_o,`EXEC.bank_write,`EXEC.rv,`EXEC.result);
      end
-     `undef COL
+     `undef EXEC
    end
-   `define MXA dut.u_fu_subsystems.gen_hemisphere[0].gen_mxm[0].g_legacy.u_mxm_subsystem.u_execution.gen_vector.u_array
-   always @(posedge clk_i)if($test$plusargs("MXM_TRACE") && dut.program_running_o && dut.program_schedule_cycle_o<132 && |`MXA.valid_i)
-     $display("MAC c=%d valid=%b w0=%h ow=%h tail=%b:%h ok=%b enc=%b vector_w=%h cells=%h cell_ok=%b bad=%b",
-       dut.program_schedule_cycle_o,`MXA.valid_i,`MXA.words_i[47:0],`MXA.op[V/8-1][0].w,
-       `MXA.gen_bank[0].active_bank.writing,`MXA.gen_bank[0].active_bank.addr,`MXA.gen_bank[0].active_bank.ok,`MXA.gen_bank[0].active_bank.emit_result,`MXA.west_valid_o[31:0],`MXA.cell_valid_i,`MXA.gen_bank[0].active_bank.cell_ok,`MXA.output_bad);
-   always @(posedge clk_i)if(rst_ni && dut.program_running_o && `MXA.gen_bank[0].active_bank.writing)
-     if($isunknown({`MXA.gen_bank[0].active_bank.ok,`MXA.gen_bank[0].active_bank.cell_ok}))
-       $fatal(1,"unknown MXM weight validity or write acceptance at logical cycle %d",dut.program_schedule_cycle_o);
-   `undef MXA
    for(genvar s=0;s<2;s++)begin: gen_s
-     `define MXM_LEAF dut.u_fu_subsystems.gen_hemisphere[0].u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[s].u_slice.gen_bank[1].u_logical_bank.gen_leaf[0].u_leaf
+     `define MXM_LEAF dut.gen_hemisphere[0].u_half.u_mem_subsystem.u_native_mem.u_mem.gen_group[0].u_group.gen_slice[s].u_slice.gen_bank[1].u_logical_bank.gen_leaf[0].u_leaf
      always @(posedge clk_i)if($test$plusargs("MXM_TRACE") && dut.program_running_o && dut.program_schedule_cycle_o<132 && (s==0 || `MXM_LEAF.cmd_valid_i))
        $display("RET c=%0d slice=%d mxw=%h sxw=%h cmd=%b op=%h stream=%d row=%d data=%b error=%h",
-         dut.program_schedule_cycle_o,s,dut.u_fu_subsystems.gen_hemisphere[0].mxm_west_valid[31:0],
-         dut.u_fu_subsystems.gen_hemisphere[0].sxm_west_valid[31:0],`MXM_LEAF.cmd_valid_i,`MXM_LEAF.cmd_opcode_i,
+         dut.program_schedule_cycle_o,s,dut.gen_hemisphere[0].u_half.mxm_west_valid[31:0],
+         dut.gen_hemisphere[0].u_half.sxm_west_valid[31:0],`MXM_LEAF.cmd_valid_i,`MXM_LEAF.cmd_opcode_i,
          `MXM_LEAF.cmd_stream_idx_i,`MXM_LEAF.cmd_row_i,`MXM_LEAF.stream_valid_i,`MXM_LEAF.fault_code_o);
      `undef MXM_LEAF
    end
@@ -696,16 +689,14 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
    if(|dut.local_mxm_compute_issue_valid)mac_issue++;
    if(dut.pick_page && dut.fabric_ready)$display("B_EVENT sim_cycle=%0d last_ret_sim_cycle=%0d resident=%b",$time/10,lastcommit,resident);
    if(fault && !want_fault)begin
-     $display("MXM local0 word=%h load_fault=%b load_row_valid=%b compute_fault=%b accum_fault=%b",
-       dut.local_mxm_compute_issue_instruction[48:0],
-       dut.u_fu_subsystems.gen_hemisphere[0].gen_mxm[0].g_legacy.u_mxm_subsystem.u_execution.load_fault,
-       dut.u_fu_subsystems.gen_hemisphere[0].gen_mxm[0].g_legacy.u_mxm_subsystem.u_execution.load_row_valid,
-       dut.u_fu_subsystems.gen_hemisphere[0].gen_mxm[0].g_legacy.u_mxm_subsystem.u_execution.compute_fault,
-       dut.u_fu_subsystems.gen_hemisphere[0].gen_mxm[0].g_legacy.u_mxm_subsystem.u_execution.accumulator_fault);
+     $display("MXM word=%h rows=%b front_fault=%b back_fault=%b",dut.local_mxm_compute_issue_instruction[48:0],
+       dut.gen_hemisphere[0].u_half.gen_mxm[0].g_native.u_execution.lv,
+       dut.gen_hemisphere[0].u_half.gen_mxm[0].g_native.u_execution.u_core.frontend_fault_o,
+       dut.gen_hemisphere[0].u_half.gen_mxm[0].g_native.u_execution.u_core.backend_fault_o);
      $fatal(1,"projection first fault edge=%0d schedule=%0d MEM=%h MXM=%h QCTL=%h SR=%h MEM_issue=%d compute_issue=%d B_AR_in_A=%d events=%d receipts=%d stored_bytes=%d compute_accepted=%b",
      now_edge,dut.program_schedule_cycle_o,dut.mem_fault_o,dut.mxm_fault_o,dut.qctl_fault_code_o,
      dut.stream_conflict_o,iss,mac_issue,ar_during_a,nev,nreceipt,store_bytes,
-     dut.u_fu_subsystems.gen_hemisphere[0].gen_mxm[0].g_legacy.u_mxm_subsystem.execution_compute_valid);end
+     dut.gen_hemisphere[0].u_half.gen_mxm[0].g_native.u_execution.launch_i[3]);end
  end
  task automatic form_bind(input bit second,input int serial=0);
    int pc;pc=0;
@@ -882,7 +873,7 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
  bit p0_inspect;
  integer p0_native=0,p0_rx=0,p0_tx=0,p0_used=0,p0_live=0,p0_b=0;
  if(PRODUCT_ROWS)for(genvar h=0;h<2;h++)for(genvar k=0;k<V/8;k++)begin
-   `define P0BANK(b) dut.u_fu_subsystems.gen_hemisphere[h].u_mem_subsystem.u_native_mem.u_mem.gen_group[12].u_group.gen_slice[3].u_slice.gen_bank[b].u_logical_bank.gen_leaf[k].u_leaf
+   `define P0BANK(b) dut.gen_hemisphere[h].u_half.u_mem_subsystem.u_native_mem.u_mem.gen_group[12].u_group.gen_slice[3].u_slice.gen_bank[b].u_logical_bank.gen_leaf[k].u_leaf
    always @(posedge clk_i) if(p0_inspect)for(int b=0;b<8;b++)begin
      if($size(`P0BANK(1).mem_array)!=PRODUCT_ROWS ||
         `P0BANK(1).mem_array[PRODUCT_ROWS-1][8*b+:8]!==mem[8192+(3*h+2)*V+k*8+b] ||
@@ -1019,7 +1010,7 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
  endtask
  always @(posedge clk_i) if(rst_ni && mode==36 && ((ereq && erdy) || (edone && edack) || part || load_rec || t==1000 || t==2000))begin
    $display("EXDBG t=%0d id=%0d req=%b/%b done=%b/%b slot=%d resident=%b state=%d cfg=%b p=%b/%b r=%b/%b epoch=%b ip=%b page=%b/%b ex_valid=%b desc=%b/%b qactive=%b",
-    t,eid,ereq,erdy,edone,edack,slot,resident,dut.u_expert.state,cfg,part,part_ready,load_rec,rec_ready,dut.admit_epoch,dut.ip_config,dut.page_armed,dut.page_pending,dut.ex_valid,dv,dr,dut.u_fu_subsystems.qctl_queue_active_o[0]);
+    t,eid,ereq,erdy,edone,edack,slot,resident,dut.u_expert.state,cfg,part,part_ready,load_rec,rec_ready,dut.admit_epoch,dut.ip_config,dut.page_armed,dut.page_pending,dut.ex_valid,dv,dr,dut.qctl_queue_active_o[0]);
    if(t==2000 && resident==1 && !dut.u_expert.busy_o && !edone && !dv)$fatal(1,"expert control has made no promised progress under always-served DDR");
  end
  always @(posedge clk_i) if(mode==36 && rst_ni && dut.desc_fire)begin
@@ -1060,7 +1051,7 @@ module shared_dma_system_tb #(parameter V=32, parameter bit PAGE_TEST=0,paramete
  endtask
  task automatic p0_bounds;
    int oar,oaw,om;
-   if(dut.u_data.ROWS!=PRODUCT_ROWS || dut.u_fu_subsystems.MEM_DEPTH_ROWS!=PRODUCT_ROWS)$fatal(1,"mixed target geometry");
+   if(dut.u_data.ROWS!=PRODUCT_ROWS || dut.gen_hemisphere[0].u_half.MEM_DEPTH_ROWS!=PRODUCT_ROWS)$fatal(1,"mixed target geometry");
    for(int h=0;h<2;h++)for(int j=0;j<3;j++)begin
      addr=8192+(3*h+j)*V;for(int b=0;b<V;b++)mem[addr+b]=8'(73*h+29*j+11*b+5);
      hem=h;bank=j==1?102:103;row=j?PRODUCT_ROWS-1:0;lane=7;
