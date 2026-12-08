@@ -158,7 +158,7 @@ bit fifo_test;
 task automatic put_mem_image(input int plane);
    logic [1023:0] image;logic [31:0] native;
    int off,nb;off=96;image='0;image[31:0]=32'h27;
-   off+=3;image[off+:32]=SXM_START+PROBE_BYTES+1;off+=32+dut.PACKED_MEM_ROW_BITS;
+   off+=3;image[off+:32]=SXM_START+8+1;off+=32+dut.PACKED_MEM_ROW_BITS;
    for(int i=0;i<2;i++)begin
      off++;image[off]=1;off++;
      native=i==0?(32'd6|32'h100|((8+plane)<<3)):(32'd5|((18+plane)<<3));
@@ -166,7 +166,7 @@ task automatic put_mem_image(input int plane);
      image[off+:32]=PROBE_BYTES;off+=32;image[off+:32]=1;off+=32;
      image[off+:32]=1;off+=32;image[off+:32]=1;off+=32;
      image[off+:32]=1;off+=32;off+=32;image[off+:2]=1;off+=2;
-     if(i==1)begin image[off+:6]=6'h3f;off+=6;image[off+:32]=PROBE_BYTES+16;off+=64;end
+     if(i==1)begin image[off+:6]=6'h3f;off+=6;image[off+:32]=2*PROBE_BYTES+8;off+=64;end
    end
    nb=(off+95)/96;
    image_base=256*(1+plane);image_kind=0;image_q=(RETURN_GROUPS-1)*8+plane;image_bytes=12*nb;
@@ -309,8 +309,10 @@ mem_west_edge_data_i='0;
    // Actual DDR bytes (96-bit control + compact singleton); no private
    // iMEM writes or execution forces. Start late enough to fill SR from its port.
    file_probe=1;fifo_test=1;body=0;body[3+:32]=SXM_START;
-   body[39+:6]=4;body[45+:6]=40;body[51+:4]=13;
-   external_ddr[0]={64'd0,body,96'h17};
+   body[37+:2]=1;body[39+:6]=4;body[45+:6]=40;body[51]=1;
+   body[52+($clog2(PROBE_BYTES/8)<2?2:$clog2(PROBE_BYTES/8))+:11]=PROBE_BYTES/8-1;
+   body[63+($clog2(PROBE_BYTES/8)<2?2:$clog2(PROBE_BYTES/8))+:8]=7;
+   external_ddr[0]={64'd0,body,96'h10000017};
    image_base=0;image_kind=5;image_q=0;image_bytes=24;image_word=12;image_mode=0;
    cmd(PROGRAM_LOADER_LOAD_IMEM,0);cmd(PROGRAM_LOADER_WAIT_DMA,0);
    cmd(PROGRAM_LOADER_COMMIT_QUEUE,0);
@@ -322,12 +324,12 @@ mem_west_edge_data_i='0;
    @(negedge clk_i);program_dependencies_ready_i=1;program_start_request_i=1;
    wait(program_start_ack_o);@(negedge clk_i);program_start_request_i=0;
    wait(program_done_o);
-   if(file_ar==0||fifo_issued!=1||fifo_segments!=2*PROBE_BYTES*(PROBE_BYTES/8))
+   if(file_ar==0||fifo_issued!=PROBE_BYTES/8||fifo_segments!=2*PROBE_BYTES*(PROBE_BYTES/8))
      $fatal(1,"incomplete DDR/SXM image ar=%0d launch=%0d segments=%0d",file_ar,fifo_issued,fifo_segments);
    if($test$plusargs("SXM_DIAGONAL") && diag_returns!=fifo_segments)$fatal(1,"missing diagonal readbacks %0d",diag_returns);
    if($test$plusargs("SXM_DIAGONAL"))$display("PASS physical diagonal rows and %0d RegisteredR1 returns",diag_returns);
    $display("PASS lpu_top DDR Macro96 -> FIFO transpose: W=%0d first_offset=%0d ports=%0d segments=%0d input_phase=%0d",
-      PROBE_BYTES,PROBE_BYTES,PROBE_BYTES/8,fifo_segments,first_sample);$finish;
+      PROBE_BYTES,8,PROBE_BYTES/8,fifo_segments,first_sample);$finish;
  end
  if($test$plusargs("PRODUCT_IMAGE"))begin
    integer f,total,beats32,op,nread,accepted; bit submitted;
@@ -531,15 +533,16 @@ end
 always @(posedge clk_i)if(fifo_test && program_running_o)begin
   int c;c=program_schedule_cycle_o;
   if(dut.gen_hemisphere[0].u_half.launch[0])begin
-    if(c!=SXM_START || !`H.mem_east_valid[4])$fatal(1,"SXM issue without input");
-    fifo_issued++;first_sample=`H.mem_east_data[4*64+:8];
+    if(c!=SXM_START+8*fifo_issued || !`H.mem_east_valid[4])$fatal(1,"SXM issue without input");
+    if(fifo_issued==0)first_sample=`H.mem_east_data[4*64+:8];
+    fifo_issued++;
     if(first_sample!=SXM_START-16)$fatal(1,"wrong source SR phase %0d",first_sample);
   end
   for(int t=0;t<PROBE_BYTES/8;t++)for(int p=0;p<2;p++)begin
-    int r;r=c-SXM_START-PROBE_BYTES-t;
+    int r;r=c-SXM_START-8-t;
     if(`H.sxm_west_valid[32*t+8+p] !== (r>=0&&r<PROBE_BYTES))$fatal(1,"top FIFO valid c%0d",c);
     if(r>=0 && r<PROBE_BYTES)begin
-      for(int l=0;l<8;l++)if(`H.sxm_west_data[(32*t+8+p)*64+l*8+:8]!==8'(first_sample+8*t+l+11*r+99*p))
+      for(int l=0;l<8;l++)if(`H.sxm_west_data[(32*t+8+p)*64+l*8+:8]!==8'(first_sample+8*(r/8)+l+11*(8*t+r%8)+99*p))
         $fatal(1,"top FIFO data c%0d t%0d lane%0d",c,t,l);
       fifo_segments++;
     end
@@ -554,8 +557,8 @@ for(genvar p=0;p<2;p++)for(genvar t=0;t<PROBE_BYTES/8;t++)begin:g_fifo_mem_diag
     if(r>=0 && r<PROBE_BYTES)begin
       physical=r/(PROBE_BYTES/8)*(PROBE_BYTES/8)+(r+t)%(PROBE_BYTES/8);
       for(int l=0;l<8;l++)begin
-        if(`SXML.mem_array[physical][l*8+:8]!==8'(first_sample+8*t+l+11*r+99*p) ||
-           `SXML.read_data_o[l*8+:8]!==8'(first_sample+8*t+l+11*r+99*p))
+        if(`SXML.mem_array[physical][l*8+:8]!==8'(first_sample+8*(r/8)+l+11*(8*t+r%8)+99*p) ||
+           `SXML.read_data_o[l*8+:8]!==8'(first_sample+8*(r/8)+l+11*(8*t+r%8)+99*p))
           $fatal(1,"diagonal row mismatch p%0d t%0d root%0d physical%0d",p,t,r,physical);
       end
     end

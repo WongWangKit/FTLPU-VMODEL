@@ -56,7 +56,7 @@ module lpu_sxm_fifo_frontend #(parameter T=4, ROT=0, DEPTH=256, CTX=256)(
          else if((ROT && !header[28])||header[27:4]>CTX)fault<=1;
          else st<=DICTN;
        end
-       DICTN:begin nd<=bits[2:0];j<=0;pos<=pos+3;st<=bits[2:0]==0?BASE:DICT;end
+       DICTN:begin nd<=bits[2:0];j<=0;pos<=pos+3;if(bits[2:0]==0)st<=BASE;else st<=DICT;end
        DICT:begin dict[j]<=bits[21:0];if(bits[35:22]!=0)fault<=1;
          pos<=pos+36;j<=j+1;if(j+1==nd)st<=BASE;end
        BASE:begin base<=bits[31:0];pos<=pos+32;st<=RUNLEN;end
@@ -64,12 +64,14 @@ module lpu_sxm_fifo_frontend #(parameter T=4, ROT=0, DEPTH=256, CTX=256)(
          pos<=pos+(bits[0]?17:1);st<=TPL;end
        TPL:begin wide<=bits[0];shape<=bits[2:1];pos<=pos+(bits[0]?1:3);st<=OPER;end
        OPER:begin
-         if((!stream_fmt && bits[15:12]!=13) ||
+         if(!stream_fmt ||
             ((stream_fmt?bits[12]:1'b1) && (bits[4:0]==31||bits[10:6]==31)) ||
             (stream_fmt && (ROT?bits[13+:SB]>=T:bits[13+:SB]!=0)))fault<=1;
-         operand<={stream_fmt && !ROT,stream_fmt?bits[14:13]:2'b0,stream_fmt?bits[12]:1'b1,bits[11:0]};
+         // ROT uses bit 15 as the third shift bit at T=8; local T uses it as mode.
+         if(ROT)operand<=16'(bits[11:0]) | (16'(bits[12])<<12) | (16'(bits[13+:B])<<13);
+         else operand<={1'b1,2'b0,bits[12],bits[11:0]};
          pos<=pos+(stream_fmt?13+SB:16);ni<=1;di<=1;no_<=1;do_<=1;field<=0;
-         st<=wide?EXTD:SCHED;
+         if(wide)st<=EXTD;else st<=SCHED;
        end
        SCHED:begin
          case(shape)
@@ -80,14 +82,14 @@ module lpu_sxm_fifo_frontend #(parameter T=4, ROT=0, DEPTH=256, CTX=256)(
            default:;
          endcase
          pos<=pos+(shape==0?0:shape==1?29:shape==2?36:65);
-         st<=n==0?EMIT:DELTA;
+         if(n==0)st<=EMIT;else st<=DELTA;
        end
        EXTD:begin
          case(field)
            0:ni<=bits[31:0];1:di<=bits[31:0];3:no_<=bits[31:0];4:do_<=bits[31:0];
            6:if(bits[1:0]!=0)fault<=1;default:if(bits[31:0]!=0)fault<=1;
          endcase
-         pos<=pos+(field==6?2:32);field<=field+1;if(field==6)st<=n==0?EMIT:DELTA;
+         pos<=pos+(field==6?2:32);field<=field+1;if(field==6)if(n==0)st<=EMIT;else st<=DELTA;
        end
        DELTA:begin pos<=pos+prefix;
          if(symbol<nd)begin if(64'(base)+dict[symbol]>64'hffffffff)fault<=1;
@@ -103,7 +105,7 @@ module lpu_sxm_fifo_frontend #(parameter T=4, ROT=0, DEPTH=256, CTX=256)(
             span>32'hffffffff || 64'(no_-1)*do_>32'hffffffff ||
             last_at>32'hffffffff||(n && base<=previous_end)||n>=CTX)fault<=1;
          else begin ctx[n]<={base,ni,di,no_,do_,operand};n<=n+1;previous_end<=last_at;
-           rems<=rems-1;repeat_n<=repeat_n-1;st<=rems==1?TAIL:repeat_n==1?RUNLEN:DELTA;end
+           rems<=rems-1;repeat_n<=repeat_n-1;if(rems==1)st<=TAIL;else if(repeat_n==1)st<=RUNLEN;else st<=DELTA;end
        end
        TAIL:begin if(words!=(pos+95)/96 || bits!=0)fault<=1;else st<=ARMED;end
        ARMED:if(run && pc<n)begin

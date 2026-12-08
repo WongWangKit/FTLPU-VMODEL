@@ -1,5 +1,7 @@
 # Program Load 整合契约（共享 AXI、指令 DMA 与各 FU 本地取指）
 
+> SXM 更新（2026-12-08）：当前产品使用单份局部转置阵列与循环桶形移位网络，Macro96 stream-format T/P 发令。旧全幅 FIFO 和 Native128 CTRL/EXEC 不属于当前产品入口；以下历史 SXM 批量 WriteTap 段落不作为当前合同。参见 [当前 SXM 合同](SXM_FIFO_MEM.md)。
+
 ## 基线与范围
 
 - 装载框架原基线为 `56c7adf`。2026-11-25 在本地共享 AXI 上接入 [VMODEL-DEV/main 快照 73462d8](https://github.com/wzqwzqwzq123-123/FTLPU-VMODEL-DEV/tree/73462d8da629f476f5c65f2d46149324b5a64bb7)：逻辑指令 DMA、队列 iMEM/Fetch 和五队列 MXM ICU。

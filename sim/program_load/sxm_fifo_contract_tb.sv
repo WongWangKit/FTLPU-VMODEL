@@ -1,5 +1,5 @@
 `timescale 1ns/1ps
-module sxm_fifo_contract_tb #(parameter T=4,localparam W=8*T);
+module sxm_fifo_contract_tb #(parameter T=4,localparam W=8*T, B=$clog2(T), SB=B<2?2:B);
  logic clk=0,rst_n=0,run=0,wr=0,prime=0,last=0,rot=0;
  always #5 clk=!clk;
  logic [16:0] addr;logic [95:0] data;logic [31:0] cycle;
@@ -29,7 +29,7 @@ module sxm_fifo_contract_tb #(parameter T=4,localparam W=8*T);
    // No dictionary, issue at 2, one compact 1D descriptor, count=2.
    int z;payload='0;payload[3+:32]=2;payload[37+:2]=1;
    payload[39+:6]=4;payload[45+:6]=40;
-   if(loc)begin payload[51]=1;z=54;end else begin payload[51+:4]=selector;z=55;end
+   if(loc)begin payload[51]=1;z=52+SB;end else begin payload[51+:4]=selector;z=55;end
    payload[z+:11]=1;payload[z+11+:8]=loc?7:W-1;
    wr=1;addr=6;last=0;data=96'h17|(96'(loc)<<28);@(negedge clk);
    addr=7;last=1;data=payload;@(negedge clk);wr=0;prime=1;
@@ -41,8 +41,8 @@ module sxm_fifo_contract_tb #(parameter T=4,localparam W=8*T);
    execute_rot_image=loc;
    if(loc)begin
      rw=1;addr=0;last=0;data=96'h10000017;@(negedge clk);
-     addr=1;last=1;data=0;data[3+:32]=2;data[37+:2]=1;data[39+:15]={2'd1,1'b1,6'd14,6'd34};
-     data[54+:11]=2;@(negedge clk);rw=0;rprime=1;@(negedge clk);rprime=0;repeat(32)@(negedge clk);
+     addr=1;last=1;data=0;data[3+:32]=2;data[37+:2]=1;data[39+:12]={6'd14,6'd34};data[51]=1;data[52+:B]=B'(T-1);
+     data[52+SB+:11]=2;@(negedge clk);rw=0;rprime=1;@(negedge clk);rprime=0;repeat(32)@(negedge clk);
      if(!rr||rf)$fatal(1,"rotate macro PRIME");
    end
    width_=loc?8:W;nr=0;nt=0;first=-1;
@@ -62,7 +62,7 @@ module sxm_fifo_contract_tb #(parameter T=4,localparam W=8*T);
      end
      #1;
      for(int s=0;s<T;s++)begin
-       int a,m,row,j,o;a=c-2-width_-s;m=a/width_;row=a%width_;j=c-2-T-s;o=(s+T-1)%T;
+       int a,m,row,j,o;a=c-2-width_-s;m=a/width_;row=a%width_;j=c-2-T-s;o=(s+1)%T;
        for(int p=0;p<2;p++)begin
          if(wo[s*32+8+p] !== (a>=0 && m<2))$fatal(1,"transpose valid c%0d sl%0d",c,s);
          if(a>=0 && m<2)begin
@@ -83,9 +83,10 @@ module sxm_fifo_contract_tb #(parameter T=4,localparam W=8*T);
    if(fail||clash||ff||rf||busy||!idle||!ri_idle||nt!=4*T*width_||nr!=(loc?6*T:0))$fatal(1,"counts/drain");
    $display("SXM T=%0d local=%0d first_offset=%0d checked_segments=%0d rotate=%0d",T,loc,first-2,nt,nr);
  endtask
- initial begin check_mode(0);check_mode(1);
+ initial begin check_mode(1);
+   reset_dut();image_load(0,13);if(!ff||ready)$fatal(1,"retired full transpose accepted");
    reset_dut();image_load(0,14);if(!ff||ready)$fatal(1,"retired selector accepted");
-   reset_dut();image_load(0,13);run=1;cycle=2;ev=0;@(negedge clk);
+   reset_dut();image_load(1,13);run=1;cycle=2;ev=0;@(negedge clk);
    if(!fail)$fatal(1,"missing scheduled beat did not fault");
    $display("PASS SXM FIFO Macro96 wave and negative contracts");$finish;
  end
