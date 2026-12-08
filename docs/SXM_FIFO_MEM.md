@@ -1,3 +1,32 @@
+# 当前 SXM：单阵列转置与循环移位（2026-12-08）
+
+产品执行核已切换为 MEM-buffered SXM。下文旧 FIFO 全幅描述仅为历史记录。
+
+- T 仅接受 LocalTranspose：每 SL 一份 `8×8×16-bit` 触发器阵列（64 个元素寄存器）。按行写/按列读与按列写/按行读交替；同沿采样旧输出，再覆盖已读位置。单双平面、源/目的 SR 与方向随每块控制独立保存。间隔至少 8 拍，首输出 `C+8+s`，每层连续 8 段。数据不复位，控制和 valid 复位。
+- P 为整段循环旋转：输入固定延迟 `T-1-s`，`log2(T)` 级组合 2:1 MUX，一级交换寄存器，目的端延迟 `s`。首输出 `C+T+s`，II=1，shift 可逐拍改变；段内字节顺序保持。当前 T=2/4/8。
+- T/P 可并行使用不同 SR。缺拍、重复输入消费、输出冲突报错，不自动重试。`run=0` 冻结功能流水，恢复后继续逻辑周期。
+- 全幅 FIFO Transpose 已移除；非 stream-format 的旧 selector 13/14 镜像拒绝，直接执行口 `local_mode=0` 也拒绝。编译器须显式发局部 T 和 MEM 对角读写/P 指令，未提供旧镜像自动翻译器。
+- 完整重排为 `MXM -> LocalTranspose -> MEM Write -> DiagonalRead -> VectorRotate -> DiagonalWrite -> MEM`。SRAM 地址由 MEM 指令携带。局部 T/旋转时序保持与 CMODEL `93feea4` 的 MemBuffered 路径一致。
+- T 数据容量 `T*8*8*16` bit；P 数据容量 `T*T*8*16` bit（不计控制/valid）。T4 分别 512 B 和 256 B。均为结构位容量，不是综合资源报告。
+
+复现模块、Macro96 与 MEM 对角回归：`python scripts/test_sxm_mem_buffered.py`。新 `native_chain_tb +SXM_FIFO` 已改为每 8 拍发局部 T；整机测试需支持产品清单的仿真器单独执行，不包含在该模块回归的通过声明中。
+
+
+### 本次验证
+
+2026-12-08 使用本机 Icarus Verilog 14.0 (devel)，`python scripts/test_sxm_mem_buffered.py` 的 13 项配置通过：
+
+- T=2/4/8：单阵列转置与全部循环移位量；连续块、空拍、单双平面、E/W 方向、并行 T/P、暂停、复位、非法发令、重复消费与输出冲突。
+- T=2/4/8：真实单端口 MEM 叶存储体闭环，LocalTranspose → SRAM → DiagonalRead → VectorRotate → DiagonalWrite → 普通 Read，分别逐值核对 512/2048/8192 字节。
+- T=2/4/8：Macro96 前端发令及旧全幅编码拒绝；MEM 对角读写时序、行组回绕和未触及区域回归。
+- MEM 非法对角访问拒绝及普通 WriteTap 保留行为。
+
+日志和源文件 SHA256 由运行器生成于 `build/sxm_mem_buffered/`。本次未执行完整产品顶层仿真、CModel 逐拍联仿、综合或 STA；上述通过不扩大为这些层次的签核。
+
+---
+
+## 历史：全幅 FIFO 路径
+
 # 产品 SXM FIFO 与 MEM 对角线访问
 
 本说明适用于桌面 VMODEL 的 mixed16/mixed32 工作树，父提交 `20feb3f`。历史 Unified ICU V2 报告描述的是替换前的 Triangle/WriteTap。行为参考为 [CModel e2b409be 的 SXM](https://github.com/WongWangKit/FTLPU-CMODEL/blob/e2b409be/include/ftlpu/sxm/slice.hpp)；不要用桌面 CModel 工作树或旧 38 拍实验作新版黄金参考。

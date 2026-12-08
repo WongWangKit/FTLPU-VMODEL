@@ -12,8 +12,9 @@ Existing local native MEM and MXM core work is retained, not replaced.
   request can wait for segment retirement and physical drain before re-arming.
 - MEM uses the local native **32-bit** command directly, including the bit-30
   one/three-cycle hop mode; there is no 47/64-bit translation in this path.
+- SXM uses one local 8x8x16-bit array per Superlane and a cyclic barrel switch; matrix block exchange uses explicit MEM diagonal Read/Write. Old full-FIFO transpose images are rejected. See [current SXM contract](docs/SXM_FIFO_MEM.md).
 - The default top schedules five native MXM queues (weight, parameter, dequant,
-  compute, backend), SXM CTRL/EXEC, and VXM global/local issue from Program Load.
+  compute, backend), SXM local T/vector-rotate P, and VXM global/local issue from Program Load.
   The native chain uses the shared SRF. The former SXM slice is out of the top.
 - For the archived three-queue MXM format, select `LEGACY_MXM=1` at build time.
   The native build uses its own timed-event format; there is no binary translator.
