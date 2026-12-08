@@ -114,8 +114,7 @@ module lpu_program_control_system #(
 	logic [3:0] mxm_dequant_target_seen_q;
 	logic [3:0] mxm_compute_target_seen_q;
 	// Remote macro kind 7/8 shares pins with the v1 event namespace.
-    wire raw_vxm=command_write_target_kind_i==PROGRAM_TARGET_VXM && command_write_encoding_mode_i==0;
-    logic [7:0] raw_seen;
+    logic [7:0] vxm_queue_seen_q;
     // v41 native 96-bit kinds 8/9 are endpoint words, NOT the existing
     // 128-bit native MXM calendars on the same pins. Kind 0 native is the
     // paired MEM IQ; macro MEM (encoding 0) remains on its original route.
@@ -130,7 +129,7 @@ module lpu_program_control_system #(
     wire peer_desc=ENABLE_PEER_PROGRAM && peer_signature &&
                    (peer_class!=2 || (|peer_seen[1:0]));
     logic [7:0] peer_queue [0:2]; // valid only with corresponding peer_seen bit
-    wire [3:0] route_kind=peer_desc?PROGRAM_PEER_IMEM:raw_vxm?PROGRAM_VXM_RAW96:
+    wire [3:0] route_kind=peer_desc?PROGRAM_PEER_IMEM:
                           (command_write_encoding_mode_i==PROGRAM_ENCODING_MACRO && command_write_target_kind_i==7)?PROGRAM_MACRO_PARAM:
                           (command_write_encoding_mode_i==PROGRAM_ENCODING_MACRO && command_write_target_kind_i==8)?PROGRAM_MACRO_BACKEND:
                           command_write_target_kind_i;
@@ -230,10 +229,8 @@ module lpu_program_control_system #(
 				command_hemisphere_w = command_write_global_queue_id_i[0] ? PROGRAM_HEMISPHERE_WEST : PROGRAM_HEMISPHERE_EAST;
 				command_local_queue_w = 0;
 			end
-			PROGRAM_TARGET_VXM: command_target_valid_w = command_write_global_queue_id_i == 0;
-			PROGRAM_VXM_RAW96: command_target_valid_w = command_write_global_queue_id_i < 8;
-			PROGRAM_NATIVE_WEIGHT, PROGRAM_NATIVE_PARAM, PROGRAM_NATIVE_DEQUANT,
-			PROGRAM_NATIVE_COMPUTE, PROGRAM_NATIVE_BACKEND, PROGRAM_MACRO_PARAM, PROGRAM_MACRO_BACKEND,
+			PROGRAM_TARGET_VXM: command_target_valid_w = command_write_global_queue_id_i < 8;
+			PROGRAM_MACRO_PARAM, PROGRAM_MACRO_BACKEND,
 			PROGRAM_TARGET_MXM_LOAD, PROGRAM_TARGET_MXM_DEQUANT,
 			PROGRAM_TARGET_MXM_COMPUTE: begin
 				if(command_write_global_queue_id_i < 2*MXMS_PER_HEMISPHERE)begin
@@ -261,7 +258,7 @@ module lpu_program_control_system #(
 	assign command_write_fire = command_write_valid_i && command_write_ready_o;
 	assign descriptor_invalid_w = command_write_fire &&
 		(command_write_opcode_i == PROGRAM_LOADER_LOAD_IMEM) &&
-		(!command_target_valid_w || (!peer_desc && command_write_target_kind_i>PROGRAM_NATIVE_BACKEND) ||
+		(!command_target_valid_w || (!peer_desc && command_write_target_kind_i>PROGRAM_TARGET_MXM_BACKEND) ||
          (peer_desc ? (normal_seen || command_write_encoding_mode_i!=PROGRAM_ENCODING_NATIVE ||
            command_write_format_i!=PROGRAM_FORMAT_96 || command_write_imem_base_address_i!=0 ||
            !command_write_image_first_i || !command_write_image_last_i ||
@@ -272,13 +269,9 @@ module lpu_program_control_system #(
            (command_write_encoding_mode_i!=PROGRAM_ENCODING_MACRO || command_write_format_i!=PROGRAM_FORMAT_96 ||
             command_write_byte_count_i%12!=0 || command_write_expected_word_count_i!=command_write_byte_count_i/12 ||
             {1'b0,command_write_imem_base_address_i}+command_write_expected_word_count_i>SXM_IMEM_DEPTH) :
-           raw_vxm ? (command_write_format_i != PROGRAM_FORMAT_96 || command_write_byte_count_i%12!=0 ||
+           route_kind == PROGRAM_TARGET_VXM ? (command_write_encoding_mode_i != PROGRAM_ENCODING_MACRO || command_write_format_i != PROGRAM_FORMAT_96 || command_write_byte_count_i%12!=0 ||
 		    command_write_expected_word_count_i != command_write_byte_count_i/12 ||
 		    {1'b0,command_write_imem_base_address_i}+command_write_expected_word_count_i>VXM_IMEM_DEPTH) :
-		  !mxm_macro && route_kind >= PROGRAM_TARGET_VXM ?
-		   (command_write_encoding_mode_i != PROGRAM_ENCODING_NATIVE || command_write_format_i != PROGRAM_FORMAT_128 ||
-		    command_write_imem_base_address_i != 0 || command_write_byte_count_i[4:0]!=0 ||
-		    command_write_byte_count_i > 32*NATIVE_EVENT_DEPTH || command_write_expected_word_count_i != command_write_byte_count_i/16) :
 		   (command_write_encoding_mode_i != PROGRAM_ENCODING_MACRO)) ||
 		 (command_write_byte_count_i == 0) ||
 		 ((route_kind == PROGRAM_TARGET_MEM) &&
@@ -297,8 +290,7 @@ module lpu_program_control_system #(
 		if(command_write_fire && (command_write_opcode_i == PROGRAM_LOADER_LOAD_IMEM) && command_target_valid_w)begin
 			case(route_kind)
 				PROGRAM_PEER_IMEM: descriptor_duplicate_w=peer_seen[peer_class];
-                PROGRAM_VXM_RAW96: descriptor_duplicate_w=raw_seen[command_write_global_queue_id_i[2:0]] || native_target_seen_q[{PROGRAM_TARGET_VXM,2'b0}];
-				PROGRAM_TARGET_VXM: descriptor_duplicate_w=(|raw_seen) || native_target_seen_q[native_target_index];
+                PROGRAM_TARGET_VXM: descriptor_duplicate_w=vxm_queue_seen_q[command_write_global_queue_id_i[2:0]];
 				PROGRAM_TARGET_MEM: descriptor_duplicate_w = mem_target_seen_q[command_write_global_queue_id_i];
 				PROGRAM_TARGET_MXM_LOAD: descriptor_duplicate_w = mxm_load_target_seen_q[command_write_global_queue_id_i[1:0]];
 				PROGRAM_TARGET_MXM_DEQUANT: descriptor_duplicate_w = mxm_dequant_target_seen_q[command_write_global_queue_id_i[1:0]];
@@ -466,7 +458,7 @@ module lpu_program_control_system #(
 		if(!rst_ni)begin
             peer_seen<=0;normal_seen<=0;
 			descriptor_fault_q <= 1'b0;
-			raw_seen <= 0;
+			vxm_queue_seen_q <= 0;
 			mem_target_seen_q <= '0;
 			mxm_load_target_seen_q <= '0;
 			mxm_dequant_target_seen_q <= '0;
@@ -476,7 +468,7 @@ module lpu_program_control_system #(
 		else if(program_reset_i)begin
             peer_seen<=0;normal_seen<=0;
 			descriptor_fault_q <= 1'b0;
-			raw_seen <= 0;
+			vxm_queue_seen_q <= 0;
 			mem_target_seen_q <= '0;
 			mxm_load_target_seen_q <= '0;
 			mxm_dequant_target_seen_q <= '0;
@@ -507,7 +499,7 @@ module lpu_program_control_system #(
                         peer_seen[peer_class]<=1;
                         peer_queue[peer_class]<=command_write_global_queue_id_i;
                     end
-					PROGRAM_VXM_RAW96: raw_seen[command_write_global_queue_id_i[2:0]] <= 1'b1;
+					PROGRAM_TARGET_VXM: vxm_queue_seen_q[command_write_global_queue_id_i[2:0]] <= 1'b1;
 					PROGRAM_TARGET_MEM: mem_target_seen_q[command_write_global_queue_id_i] <= 1'b1;
 					PROGRAM_TARGET_MXM_LOAD: mxm_load_target_seen_q[command_write_global_queue_id_i[1:0]] <= 1'b1;
 					PROGRAM_TARGET_MXM_DEQUANT: mxm_dequant_target_seen_q[command_write_global_queue_id_i[1:0]] <= 1'b1;

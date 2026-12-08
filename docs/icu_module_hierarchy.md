@@ -1,6 +1,29 @@
 # ICU Module Instantiation Hierarchy
 
-This document shows the current module-instantiation hierarchy of the ICU-related RTL.
+## Product hierarchy (mixed16 / mixed32)
+
+```text
+lpu_top
+  gen_hemisphere[0].u_half  (east)    gen_hemisphere[1].u_half  (west)
+    u_relay                            u_relay
+    MEM bank iMEM / issue → MEM/SRF    MEM bank iMEM / issue → MEM/SRF
+    SXM T/P issue → FIFO execution     SXM T/P issue → FIFO execution
+    MXM issue → native MXM ×1 or ×2    MXM issue → native MXM ×1 or ×2
+  gen_vxm_execution: east program ingress → RAW96 or compat frontend → central VXM
+  global QCTL: same-phase release to the original queue IDs on both sides
+  u_execution_control: one START and schedule counter; drains both sides and central VXM
+  program control, shared AXI, data DMA, transport, weight/expert and Peer remain global
+```
+
+The two halves are instances of the same [module](../rtl/core/lpu_hemisphere.sv);
+[top wiring](../rtl/lpu_top.sv) owns inter-half streams, shared resources and the
+[execution controller](../rtl/core/lpu_execution_control.sv). The east VXM ingress
+does not imply a second VXM on the west. The local FIFO SXM uses the
+[T/P contract](SXM_FIFO_MEM.md).
+
+## Archived ICU design tree (prior to the product integration)
+
+The following tree records an earlier ICU organization; it is not the current product filelist.
 
 The `datapath` entries are placeholders. The corresponding FU datapath organization and
 interfaces are not treated as final in this document.

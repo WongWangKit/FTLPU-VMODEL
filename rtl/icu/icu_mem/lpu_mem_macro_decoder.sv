@@ -1,4 +1,4 @@
-module lpu_mem_macro_decoder (
+module lpu_mem_macro_decoder #(parameter integer PACKED_MEM_ROW_BITS = 13) (
 	input  logic        clk_i,
 	input  logic        rst_ni,
 
@@ -28,6 +28,10 @@ module lpu_mem_macro_decoder (
 	output logic [3:0]  fault_code_o
 );
 	localparam integer RESERVOIR_BITS = 288;
+	localparam logic [8:0] INITIAL_BITS = 9'(32 + PACKED_MEM_ROW_BITS);
+	localparam logic signed [33:0] ROW_LIMIT = 34'sd1 << PACKED_MEM_ROW_BITS;
+	initial if(PACKED_MEM_ROW_BITS < 1 || PACKED_MEM_ROW_BITS > 13)
+		$fatal(1, "packed MEM row width must be in [1,13]");
 	localparam logic [1:0] MEM_ADDRESS_TARGET = 2'd1;
 
 	localparam logic [3:0] FAULT_NONE = 4'd0;
@@ -191,14 +195,14 @@ module lpu_mem_macro_decoder (
 	assign word_fire = word_valid_i && word_ready_o;
 	assign context_fire = context_valid_o && context_ready_i;
 
-	assign control_reserved_illegal_w = word_i[1] || (word_i[95:28] != '0);
+	assign control_reserved_illegal_w = word_i[95:28] != '0;
 	assign control_legal_w = word_i[0] && (word_i[3:2] == 2'b01) && !control_reserved_illegal_w;
 	assign run_length_value_w = {1'b0, reservoir_q[15:0]} + 17'd1;
 	assign template_remaining_width_w = template_payload_target_q - template_payload_count_q;
 	assign template_chunk_width_w = template_remaining_width_w > 8'd64 ? 8'd64 : template_remaining_width_w;
 	assign delta_start_sum_w = {1'b0, running_start_cycle_q} + {1'b0, pending_delta_start_q};
 	assign delta_address_sum_w = $signed({21'd0, running_address_q}) + $signed({{2{pending_delta_operand_q[31]}}, pending_delta_operand_q});
-	assign delta_illegal_w = delta_start_sum_w[32] || (delta_address_sum_w < 0) || (delta_address_sum_w > 34'sd8191);
+	assign delta_illegal_w = delta_start_sum_w[32] || (delta_address_sum_w < 0) || (delta_address_sum_w >= ROW_LIMIT);
 
 	assign context_valid_o = ctrl_output_context_valid_w;
 	assign context_instruction_o = context_instruction_q;
@@ -211,8 +215,10 @@ module lpu_mem_macro_decoder (
 	assign context_outer_stride_o = context_outer_stride_q;
 	assign context_induction_target_o = context_target_q;
 	assign context_address_o = context_address_q;
-	assign done_o = ((state_q == IDLE_GLOBAL) && control_received_q && (queue_macro_remaining_q == 24'd0)) ||
-		((state_q == IDLE) && (queue_macro_remaining_q == 24'd0));
+	// Final context retirement and the transport's LAST are independent. Use
+	// IDLE to drain the sealed extent without feeding padding into the parser.
+	wire drain_image = state_q == IDLE && queue_macro_remaining_q == 0;
+	assign done_o = drain_image && input_last_q;
 	assign fault_o = fault_q;
 	assign fault_code_o = fault_code_q;
 
@@ -222,7 +228,8 @@ module lpu_mem_macro_decoder (
 		if(state_q == IDLE_GLOBAL)begin
 			word_ready_o = !control_received_q && !fault_q;
 		end
-		else if((state_q != OUTPUT_CONTEXT) && (state_q != FAULT) && !done_o && !input_last_q && (reservoir_bits_q <= 9'd192))begin
+		else if(!input_last_q && state_q != OUTPUT_CONTEXT && state_q != FAULT &&
+		        (drain_image || reservoir_bits_q <= RESERVOIR_BITS-96))begin
 			word_ready_o = 1'b1;
 		end
 	end
@@ -234,7 +241,6 @@ module lpu_mem_macro_decoder (
 	);
 		begin
 			mem_instruction_with_address = native_instruction;
-			mem_instruction_with_address[30:28] = 3'd0;
 			mem_instruction_with_address[27:15] = address;
 		end
 	endfunction
@@ -299,9 +305,9 @@ module lpu_mem_macro_decoder (
 		end
 
 		decoded_inner_span_w = {32'd0, decoded_inner_count_w - 32'd1} * {32'd0, decoded_inner_interval_w};
-		decoded_native_illegal_w = (template_native_q[30:28] != 3'd0) ||
+		decoded_native_illegal_w = (template_native_q[29:28] != 2'd0) || (template_native_q[14:9] != 0) ||
 			!((template_native_q[2:0] == 3'd0) || (template_native_q[2:0] == 3'd1) ||
-			(template_native_q[2:0] == 3'd3) || (template_native_q[2:0] == 3'd4)) ||
+			(template_native_q[2:0] == 3'd5) || (template_native_q[2:0] == 3'd6)) ||
 			(template_native_q[31] && (template_native_q[2:0] != 3'd1));
 		decoded_schedule_illegal_w = (decoded_target_w != MEM_ADDRESS_TARGET) ||
 			(decoded_inner_count_w == 32'd0) || (decoded_inner_interval_w == 32'd0) ||
@@ -413,10 +419,10 @@ module lpu_mem_macro_decoder (
 
 			INIT_GLOBAL: begin
 				if(!word_fire)begin
-					if(reservoir_bits_q >= 9'd45)begin
+					if(reservoir_bits_q >= INITIAL_BITS)begin
 						ctrl_init_global_capture_state_w = 1'b1;
 						parser_consume_bits_w = 1'b1;
-						parser_consume_width_w = 9'd45;
+						parser_consume_width_w = INITIAL_BITS;
 					end
 					else if(input_last_q)begin
 						ctrl_set_fault_w = 1'b1;
@@ -622,8 +628,8 @@ module lpu_mem_macro_decoder (
 				if(ctrl_set_fault_w)begin
 					state_d = FAULT;
 				end
-				else if(ctrl_idle_global_accept_control_w && control_legal_w && (word_i[27:4] != 24'd0))begin
-					state_d = DICT_STORE;
+				else if(ctrl_idle_global_accept_control_w && control_legal_w)begin
+					state_d = (word_i[1] && word_i[27:4] != 0) ? DICT_STORE : IDLE;
 				end
 			end
 
@@ -739,17 +745,12 @@ module lpu_mem_macro_decoder (
 		end
 		else begin
 			if(word_fire)begin
-				if(state_q == IDLE_GLOBAL)begin
-					input_last_q <= word_last_i;
-				end
-				else begin
+				if(word_last_i) input_last_q <= 1'b1;
+				if(state_q != IDLE_GLOBAL && !drain_image)begin
 					for(reservoir_bit_index = 0; reservoir_bit_index < 96; reservoir_bit_index = reservoir_bit_index + 1)begin
 						reservoir_q[reservoir_bits_q + reservoir_bit_index] <= word_i[reservoir_bit_index];
 					end
 					reservoir_bits_q <= reservoir_bits_q + 9'd96;
-					if(word_last_i)begin
-						input_last_q <= 1'b1;
-					end
 				end
 			end
 			else if(parser_consume_bits_w)begin
@@ -771,8 +772,8 @@ module lpu_mem_macro_decoder (
 		else begin
 			if(ctrl_idle_global_accept_control_w && control_legal_w)begin
 				control_received_q <= 1'b1;
-				queue_macro_remaining_q <= word_i[27:4];
-				first_macro_pending_q <= word_i[27:4] != 24'd0;
+				queue_macro_remaining_q <= word_i[1] ? word_i[27:4] : 24'd0;
+				first_macro_pending_q <= word_i[1] && word_i[27:4] != 0;
 			end
 
 			if(ctrl_run_header_capture_flag_w && !reservoir_q[0])begin
@@ -875,7 +876,7 @@ module lpu_mem_macro_decoder (
 		else begin
 			if(ctrl_init_global_capture_state_w)begin
 				running_start_cycle_q <= reservoir_q[31:0];
-				running_address_q <= reservoir_q[44:32];
+				running_address_q <= 13'(reservoir_q[32+:PACKED_MEM_ROW_BITS]);
 			end
 			else if(ctrl_apply_delta_update_state_w)begin
 				running_start_cycle_q <= delta_start_sum_w[31:0];

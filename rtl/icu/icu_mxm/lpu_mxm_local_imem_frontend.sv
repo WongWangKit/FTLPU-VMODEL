@@ -3,7 +3,7 @@ module lpu_mxm_local_imem_frontend #(
 	parameter integer IMEM_DEPTH = 65536,
 	parameter integer ADDRESS_WIDTH = IMEM_DEPTH <= 1 ? 1 : $clog2(IMEM_DEPTH),
 	parameter integer ACTIVE_CONTEXTS = 4,
-	parameter integer ACCUMULATOR_ROWS = 8192,
+	parameter integer ACCUMULATOR_ROWS = lpu_mxm_config_pkg::ACCUMULATOR_DEPTH,
 	parameter integer WORD_FIFO_DEPTH = 4,
 	parameter integer CONTEXT_FIFO_DEPTH = 4
 ) (
@@ -53,7 +53,6 @@ module lpu_mxm_local_imem_frontend #(
 	logic queue_rst_ni;
 	logic configured_q;
 	logic prime_started_q;
-	logic fetch_started_q;
 	logic fetch_complete_q;
 	logic load_last_seen_q;
 	logic [ADDRESS_WIDTH-1:0] load_base_q;
@@ -110,16 +109,18 @@ module lpu_mxm_local_imem_frontend #(
 	assign configured_o = configured_q;
 	assign load_ready_o = !prime_started_q && imem_load_ready && !fault_q;
 	assign load_fire = load_valid_i && load_ready_o;
-	assign load_record_illegal_w = load_fire && ((load_strb_i != 4'b1111) ||
-		(load_address_i >= IMEM_DEPTH) || load_last_seen_q ||
-		(configured_q && (load_address_i != next_load_address_q)));
-	assign prime_ready_o = !prime_started_q && imem_idle && !fault_q;
+	assign load_record_illegal_w = load_valid_i && (!load_ready_o || load_strb_i != 4'hf ||
+		load_last_seen_q || load_address_i >= IMEM_DEPTH ||
+		(configured_q && load_address_i != next_load_address_q));
+	assign prime_ready_o = !prime_started_q && fetch_start_ready && imem_idle && !fault_q;
 	assign prime_fire = prime_valid_i && prime_ready_o;
-	assign prime_request_illegal_w = prime_fire && (!configured_q || !load_last_seen_q ||
-		(load_word_count_q == '0));
-	assign frontend_ready_o = !configured_q || (prime_started_q && fetch_complete_q &&
-		decoder_done && scheduler_prime_ready && !fault_o);
-	assign frontend_idle_o = !configured_q || macro_frontend_idle;
+	assign prime_request_illegal_w = prime_valid_i && (!prime_ready_o || !configured_q ||
+		!load_last_seen_q || (load_word_count_q == '0));
+	// Scheduler validates the first refill deadline. Long programs must not wait for EOF.
+	assign frontend_ready_o = !fault_o && (!configured_q ||
+		(prime_started_q && scheduler_prime_ready));
+	assign frontend_idle_o = !configured_q || (fetch_complete_q &&
+		decoder_done && macro_frontend_idle);
 
 	assign fault_o = fault_q || imem_fault || fetch_fault || frontend_fault;
 	assign fault_code_o = fault_q ? fault_code_q :
@@ -138,7 +139,7 @@ module lpu_mxm_local_imem_frontend #(
 		.load_valid_i(load_valid_i && load_ready_o && !load_record_illegal_w),
 		.load_ready_o(imem_load_ready),
 		.load_address_i(load_address_i[ADDRESS_WIDTH-1:0]),
-		.load_data_i,
+		.load_data_i(load_data_i),
 		.request_valid_i(imem_request_valid),
 		.request_ready_o(imem_request_ready),
 		.request_address_i(imem_request_address),
@@ -159,7 +160,7 @@ module lpu_mxm_local_imem_frontend #(
 	) u_fetch (
 		.clk_i,
 		.rst_ni(queue_rst_ni),
-		.start_valid_i(prime_started_q && !fetch_started_q),
+		.start_valid_i(prime_fire && !prime_request_illegal_w),
 		.start_ready_o(fetch_start_ready),
 		.start_base_address_i(load_base_q),
 		.start_word_count_i(load_word_count_q),
@@ -191,7 +192,7 @@ module lpu_mxm_local_imem_frontend #(
 	) u_frontend (
 		.clk_i,
 		.rst_ni(queue_rst_ni),
-		.run_i,
+		.run_i(run_i && prime_started_q),
 		.prime_i(prime_started_q && !run_i),
 		.schedule_cycle_i,
 		.fetch_word_valid_i(fetch_word_valid),
@@ -222,7 +223,6 @@ module lpu_mxm_local_imem_frontend #(
 			next_load_address_q <= '0;
 			load_word_count_q <= '0;
 			prime_started_q <= 1'b0;
-			fetch_started_q <= 1'b0;
 			fetch_complete_q <= 1'b0;
 		end
 		else begin
@@ -240,10 +240,7 @@ module lpu_mxm_local_imem_frontend #(
 			if(prime_fire && !prime_request_illegal_w)begin
 				prime_started_q <= 1'b1;
 			end
-			if(prime_started_q && !fetch_started_q && fetch_start_ready)begin
-				fetch_started_q <= 1'b1;
-			end
-			if(fetch_done)begin
+			if(fetch_word_valid && fetch_word_ready && fetch_word_last)begin
 				fetch_complete_q <= 1'b1;
 			end
 		end

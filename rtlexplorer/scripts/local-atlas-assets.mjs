@@ -1,21 +1,30 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-// The reviewed working-tree atlas is a local asset, not the public snapshot.
+// Public builds have no local config. A local build packages only explicitly injected editions.
 export default function localAtlas() {
-  const dir = new URL('../docs/connection-atlas/', import.meta.url)
-  const local = existsSync(new URL('../config.json', import.meta.url)) && existsSync(new URL('manifest.json', dir))
-  const files = local ? readdirSync(fileURLToPath(dir)).filter(n => /\.(png|drawio|tsv|zip|json)$/.test(n)) : []
-  return { name: 'local-rtl-atlas', generateBundle() {
-    for (const n of files) this.emitFile({ type: 'asset', fileName: 'local-atlas/' + n, source: readFileSync(new URL(n, dir)) })
-  }, configureServer(server) {
-    server.middlewares.use('/local-atlas', (req, res, next) => {
-      const name = (req.url ?? '').split('?')[0].slice(1)
-      if (!files.includes(name)) return next()
-      res.setHeader('Content-Type', name.endsWith('.png') ? 'image/png' : name.endsWith('.json') ? 'application/json' : 'application/octet-stream')
-      res.end(readFileSync(new URL(name, dir)))
-    })
-  } }
+  const local = existsSync(new URL('../config.json',import.meta.url))
+  const root = new URL('../artifacts/atlas-editions/',import.meta.url)
+  const files = new Map()
+  function edition(name) {
+    const pointer = new URL(name+'.json',root)
+    if (!local || !existsSync(pointer)) return ''
+    const {id} = JSON.parse(readFileSync(pointer,'utf8'))
+    if (!/^[a-f0-9]{20}$/.test(id)) throw Error('Invalid atlas edition')
+    const dir = new URL(id+'/',root), base = '/local-atlas/'+id+'/'
+    for (const n of readdirSync(fileURLToPath(dir))) files.set(base+n,new URL(n,dir))
+    return base
+  }
+  const current=edition('current'), reference=edition('reference')
+  return {name:'local-rtl-atlas',
+    config:()=>({define:{__LOCAL_EXPLORER__:JSON.stringify(local),__ATLAS_BASE__:JSON.stringify(current),__REFERENCE_BASE__:JSON.stringify(reference)}}),
+    generateBundle(){for(const [key,url] of files)this.emitFile({type:'asset',fileName:key.slice(1),source:readFileSync(url)})},
+    configureServer(server){server.middlewares.use((req,res,next)=>{
+      const url=files.get((req.url??'').split('?')[0]);if(!url)return next()
+      res.setHeader('Content-Type',url.pathname.endsWith('.json')?'application/json':url.pathname.endsWith('.png')?'image/png':'application/octet-stream')
+      res.end(readFileSync(url))
+    })}
+  }
 }
 
 

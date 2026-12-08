@@ -96,7 +96,7 @@ module lpu_program_load_distributor #(
 	);
 
 	// The shared central VXM has one physical destination, via East even for BOTH.
-	wire central_vxm=(head_target_kind==PROGRAM_TARGET_VXM || head_target_kind==PROGRAM_VXM_RAW96);
+	wire central_vxm=head_target_kind==PROGRAM_TARGET_VXM;
 	assign west_required_w = !central_vxm &&
 		((head_hemisphere == PROGRAM_HEMISPHERE_WEST) || (head_hemisphere == PROGRAM_HEMISPHERE_BOTH));
 	assign east_required_w = central_vxm ||

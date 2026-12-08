@@ -81,10 +81,7 @@ async function runScan(nextConfig = config) {
   }
 }
 
-if (!snapshot) {
-  try { await runScan(config) }
-  catch (error) { console.error(`Initial RTL scan failed: ${error.stack ?? error.message}`) }
-}
+// A missing scan cache is an idle workspace. Only POST /api/rescan starts the parser.
 
 function jsonResponse(response, status, body) {
   const payload = Buffer.from(JSON.stringify(body))

@@ -38,7 +38,9 @@ test('each direct child port appears once, including the shared AXI wildcard',()
     assert.ok(['input','output','inout'].includes(d))
     if(b==='implicit .*'){assert.equal(e,p);assert.equal(i,'u_shared')}
   }
-  assert.equal(inst.size,13)
+  assert.deepEqual([...inst].sort(), ['u_weight_schedule','u_transport_context_admission','u_transport_wave_arbiter','u_transport_native_router',
+    'u_transport_control','u_peer_subsystem','u_data','u_expert','u_shared','u_epoch','u_program_axi_read','u_program_control',
+    'u_execution_control','u_half','u_qctl_fabric','u_compat_frontend','u_vxm_subsystem','u_stream_bridge'].sort())
   for(const p of ['m_axi_wvalid_o','m_axi_awaddr_o','m_axi_bvalid_i','m_axi_araddr_o','m_axi_rdata_i'])assert.ok(pairs.has('u_shared.'+p))
 })
 

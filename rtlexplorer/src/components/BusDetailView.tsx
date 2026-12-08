@@ -1,3 +1,4 @@
+import { manualMode, frozenSourceNotice } from '../edition'
 import { useEffect, useMemo, useState } from 'react'
 import { signalGroupOrder, signalSemanticPresentation } from '../lib/signal-presentation'
 import type {
@@ -143,6 +144,7 @@ function SourceSnippet({ file, line }: { file: string; line: number | null }) {
     const controller = new AbortController()
     setSource(null)
     setError('')
+    if (manualMode) { setError(frozenSourceNotice); return }
     fetch(`/api/source?file=${encodeURIComponent(file)}&line=${line ?? 1}`, { signal: controller.signal })
       .then(async (response) => {
         const body = await response.json()

@@ -50,10 +50,12 @@ module lpu_vxm_slice_tb;
   // Keep the Slice waveform beside its VCS build products.  The VCS
   // +vcs+vcdpluson runtime switch only takes effect when the testbench
   // actually opens a VPD database, so do that explicitly here.
+`ifdef VCS
   initial begin
     $vcdplusfile("build/vcs/vxm_slice/vxm_slice.vpd");
     $vcdpluson(0, lpu_vxm_slice_tb);
   end
+`endif
 
   lpu_vxm_slice dut (
     .clk_i(clk),
@@ -175,26 +177,26 @@ module lpu_vxm_slice_tb;
 
         for (integer pair = 0; pair < 4; pair++) begin
           integer low_stream;
-          integer cell;
+          integer dst_cell;
           logic pair_valid;
           logic data_matches;
           low_stream = pair*4 + 2;
-          cell = destination_cell(row);
-          pair_valid = east_valid[cell*STREAMS+low_stream] &&
-            east_valid[cell*STREAMS+low_stream+1];
+          dst_cell = destination_cell(row);
+          pair_valid = east_valid[dst_cell*STREAMS+low_stream] &&
+            east_valid[dst_cell*STREAMS+low_stream+1];
           data_matches = pair_valid;
           for (integer lane = 0; lane < LANES; lane++) begin
-            if (!output_low_seen[cell*STREAMS+low_stream]) begin
+            if (!output_low_seen[dst_cell*STREAMS+low_stream]) begin
               data_matches &= east_data[
-                ((cell*STREAMS+low_stream)*LANES+lane)*8 +: 8] == 8'h00;
+                ((dst_cell*STREAMS+low_stream)*LANES+lane)*8 +: 8] == 8'h00;
               data_matches &= east_data[
-                ((cell*STREAMS+low_stream+1)*LANES+lane)*8 +: 8] == 8'h00;
+                ((dst_cell*STREAMS+low_stream+1)*LANES+lane)*8 +: 8] == 8'h00;
             end else begin
               // Four chained Adds compute ((1+2)+1)+1 = FP32 6.0.
               data_matches &= east_data[
-                ((cell*STREAMS+low_stream)*LANES+lane)*8 +: 8] == 8'hc0;
+                ((dst_cell*STREAMS+low_stream)*LANES+lane)*8 +: 8] == 8'hc0;
               data_matches &= east_data[
-                ((cell*STREAMS+low_stream+1)*LANES+lane)*8 +: 8] == 8'h40;
+                ((dst_cell*STREAMS+low_stream+1)*LANES+lane)*8 +: 8] == 8'h40;
             end
           end
           if (pair_valid && !data_matches)
@@ -202,12 +204,12 @@ module lpu_vxm_slice_tb;
               "direction %0d row %0d FP32 output phase/data mismatch",
               active_direction, row);
           if (data_matches) begin
-            if (!output_low_seen[cell*STREAMS+low_stream]) begin
-              output_low_seen[cell*STREAMS+low_stream] <= 1'b1;
-              output_low_seen[cell*STREAMS+low_stream+1] <= 1'b1;
+            if (!output_low_seen[dst_cell*STREAMS+low_stream]) begin
+              output_low_seen[dst_cell*STREAMS+low_stream] <= 1'b1;
+              output_low_seen[dst_cell*STREAMS+low_stream+1] <= 1'b1;
             end else begin
-              result_seen[cell*STREAMS+low_stream] <= 1'b1;
-              result_seen[cell*STREAMS+low_stream+1] <= 1'b1;
+              result_seen[dst_cell*STREAMS+low_stream] <= 1'b1;
+              result_seen[dst_cell*STREAMS+low_stream+1] <= 1'b1;
             end
           end
         end

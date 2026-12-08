@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc -b && vite build",
+    "atlas:inject": "node scripts/inject-atlas.mjs",
     "snapshot:public": "node scripts/export-public-snapshot.mjs",
     "preview:public": "node scripts/preview-public.mjs",
     "scan": "node server/cli.mjs scan",

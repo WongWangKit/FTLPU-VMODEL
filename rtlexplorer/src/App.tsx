@@ -14,6 +14,8 @@ import PhysicalNavigator from './components/PhysicalNavigator'
 import type { ArchitectureDrillNode, SearchResult, Snapshot, ViewMode } from './types'
 import type { IsaFu } from './lib/isa-catalog'
 
+import { atlasBase, localBuild, manualMode, referenceBase, scanMode } from './edition'
+
 interface AppConfig {
   projectRoot: string
   sourceDirectory: string
@@ -102,17 +104,10 @@ export default function App() {
 
   const loadSnapshot = useCallback(async () => {
     let next: Snapshot
-    try {
-      next = await responseJson<Snapshot>(await fetch('/api/snapshot', { headers: { Accept: 'application/json' } }))
-      setPublicSnapshotMode(false)
-    } catch {
-      const publicSnapshotUrl = `/data/architecture-snapshot.json?v=${Date.now()}`
-      next = await responseJson<Snapshot>(await fetch(publicSnapshotUrl, {
-        headers: { Accept: 'application/json' },
-        cache: 'no-store',
-      }))
-      setPublicSnapshotMode(true)
-    }
+    if (manualMode && !atlasBase) throw Error('尚未注入图册。请先运行 pnpm atlas:inject，再运行 pnpm build。')
+    const url = scanMode ? '/api/snapshot' : manualMode ? atlasBase+'snapshot.json' : `/data/architecture-snapshot.json?v=${Date.now()}`
+    next = await responseJson<Snapshot>(await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' }))
+    setPublicSnapshotMode(!localBuild)
     if (!next.architecture || !next.physicalArchitecture) throw new Error('Snapshot 缺少 Physical Architecture Model，请重新扫描 RTL。')
     setSnapshot(next)
     const rootId = next.architecture.containers.find((node) => !node.parentId)?.id ?? null
@@ -125,6 +120,7 @@ export default function App() {
   useEffect(() => {
     loadSnapshot()
       .then(async () => {
+        if (!scanMode) return
         const [nextConfig, nextState] = await Promise.all([
           fetch('/api/config', { headers: { Accept: 'application/json' } }).then((response) => responseJson<AppConfig>(response)).catch(() => null),
           fetch('/api/status', { headers: { Accept: 'application/json' } }).then((response) => responseJson<ScanState>(response)).catch(() => null),
@@ -179,7 +175,7 @@ export default function App() {
   useEffect(() => {
     if (!snapshot || historyInitialized.current) return
     historyInitialized.current = true
-    const initialAtlas = !publicSnapshotMode && snapshot.summary.selectedTop === 'lpu_top' ? 'top' : null
+    const initialAtlas = manualMode && snapshot.summary.selectedTop === 'lpu_top' ? 'top' : null
     const initialView = publicSnapshotMode || initialAtlas ? 'physical' : 'hierarchy'
     setAtlasPage(initialAtlas)
     setViewMode(initialView)
@@ -343,8 +339,8 @@ export default function App() {
 
   const toggleNode = (nodeId: string) => setExpanded((current) => { const next = new Set(current); if (next.has(nodeId)) next.delete(nodeId); else next.add(nodeId); return next })
   const saveDescription = async (moduleName: string, description: string) => {
-    if (publicSnapshotMode) {
-      setToast('公网预览为只读 Snapshot；请通过 Git 分支提交说明修改')
+    if (!scanMode) {
+      setToast('已发布快照为只读；请在扫描工作区维护说明')
       return
     }
     await responseJson(await fetch('/api/metadata', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ moduleName, description }) }))
@@ -357,7 +353,7 @@ export default function App() {
     setExpanded(new Set(next.hierarchy.nodes.filter((node) => node.depth <= 1).map((node) => node.id)))
   }
   const changeTop = async (top: string) => {
-    if (publicSnapshotMode) return
+    if (!scanMode) return
     setTopBusy(true); setError('')
     try { const next = await responseJson<Snapshot>(await fetch('/api/select-top', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ top }) })); setSnapshot(next); resetNavigation(next); setConfig((current) => current ? { ...current, preferredTop: top } : current) }
     catch (changeError) { setError((changeError as Error).message) } finally { setTopBusy(false) }
@@ -373,7 +369,7 @@ export default function App() {
     catch (importError) { setError((importError as Error).message) }
   }
   const switchView = (mode: ViewMode) => {
-    const nextAtlas = !publicSnapshotMode && snapshot?.summary.selectedTop === 'lpu_top'
+    const nextAtlas = manualMode && snapshot?.summary.selectedTop === 'lpu_top'
       ? mode === 'physical' ? 'top' : mode === 'functional' ? 'cluster' : null : null
     setAtlasPage(nextAtlas)
     let blockId = selectedPhysicalBlockId
@@ -395,12 +391,12 @@ export default function App() {
     writeNavigationHistory({ __rtlExplorer: true, viewMode: mode, atlasPage: nextAtlas, physicalBlockId: blockId, drillScopeId: scopeId, selectedArchitectureNodeId: architectureNodeId, busDetailTarget: null })
   }
 
-  if (error && !snapshot) return <main className="fatal-screen"><div><span>RTL EXPLORER</span><h1>无法载入架构数据</h1><p>{error}</p><button onClick={() => window.location.reload()}>重试</button></div></main>
+  if (error && !snapshot) return <main className="fatal-screen"><div><span>RTL EXPLORER</span><h1>无法载入架构数据</h1><p>{error}</p>{localBuild&&<a href={scanMode?'/':'/scan'}>{scanMode?'返回发布图册':'打开扫描工作区'}</a>}{scanMode && <button disabled={rescanBusy} onClick={async()=>{setRescanBusy(true);try{await responseJson(await fetch('/api/rescan',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}));window.location.reload()}catch(e){setError((e as Error).message);setRescanBusy(false)}}}>{rescanBusy?'扫描中…':'使用本地配置扫描 RTL'}</button>}<button onClick={() => window.location.reload()}>重试</button></div></main>
   if (!snapshot || !focusId) return <main className="loading-screen"><div className="scan-orbit" /><h1>LPU RTL Architecture Explorer</h1><p>{scanState?.message ?? '正在载入真实 RTL 架构…'}</p></main>
 
   const physicalMode = viewMode !== 'hierarchy' && viewMode !== 'configuration' && viewMode !== 'isa'
   const configurationMode = viewMode === 'configuration'
-  const localAtlas = !publicSnapshotMode && snapshot.summary.selectedTop === 'lpu_top' && physicalMode && atlasPage
+  const localAtlas = manualMode && snapshot.summary.selectedTop === 'lpu_top' && physicalMode && atlasPage
   const openAtlas = (key: string) => {
     if (isFuPage(key)) {
       if (snapshot.physicalArchitecture.drilldown.rootNodeIdsByBlock[atlasBlocks[key]]) selectPhysicalBlock(atlasBlocks[key])
@@ -419,14 +415,16 @@ export default function App() {
   }
   const physicalGraph = (cluster = false) => <PhysicalArchitectureGraph fuClusterOnly={cluster} regions={snapshot.physicalArchitecture.regions} blocks={snapshot.physicalArchitecture.blocks} interfaces={snapshot.physicalArchitecture.interfaces} drillNodes={snapshot.physicalArchitecture.drilldown.nodes} drillInterfaces={snapshot.physicalArchitecture.drilldown.interfaces} frontends={snapshot.configurationOverview.frontends} rawConnections={snapshot.architecture.rawConnections} selectedBlockId={selectedPhysicalBlockId} selectedInterfaceId={selectedPhysicalInterfaceId} selectedRawConnectionId={selectedRawConnectionId} planeFilter={cluster ? 'all' : planeFilter} signalQuery={cluster ? '' : signalQuery} connectivityMode={false} onOpenBlock={selectPhysicalBlock} onSelectInterface={id => { if (cluster) setAtlasPage(null); selectPhysicalInterface(id) }} onSelectDrillInterface={id => { if (cluster) setAtlasPage(null); selectDrillInterface(id) }} onFocusModeChange={setDecoderFocusMode} />
   const fuKind = selectedPhysicalBlock?.kind
-  const fuModules = fuKind === 'mxm' ? ['lpu_mxm_native_stream','lpu_mxm_subsystem'] : [`lpu_${fuKind}_subsystem`]
-  const fuInstance = fuModules.map(m => snapshot.hierarchy.nodes.find(n => n.moduleName === m && n.parentId && nodeMap.get(n.parentId)?.moduleName === 'lpu_fu_subsystem_cluster' && !n.unresolved)).find(Boolean)
+  const dualHemisphere = snapshot.modules.some(m => m.name === 'lpu_hemisphere')
+  const fuParent = dualHemisphere ? (fuKind === 'vxm' ? 'lpu_top' : 'lpu_hemisphere') : 'lpu_fu_subsystem_cluster'
+  const fuModules = dualHemisphere && fuKind === 'sxm' ? ['lpu_sxm_fifo_execution'] : fuKind === 'mxm' ? ['lpu_mxm_native_stream','lpu_mxm_subsystem'] : [`lpu_${fuKind}_subsystem`]
+  const fuInstance = fuModules.map(m => snapshot.hierarchy.nodes.find(n => n.moduleName === m && n.parentId && nodeMap.get(n.parentId)?.moduleName === fuParent && !n.unresolved)).find(Boolean)
   const fuDefinition = fuInstance?.definitionId ? snapshot.modules.find(m => m.id === fuInstance.definitionId) : undefined
   const openInteractive = () => {
     const id = atlasPage ? atlasBlocks[atlasPage] : null
     setAtlasPage(null)
     if (id) selectPhysicalBlock(id)
-    else if (atlasPage !== 'top') atlasLocate(({ weights: 'lpu_dma_weight_schedule_port', data: 'lpu_dma_data_channel', transport:'lpu_transport_native_router', peer:'lpu_peer_subsystem', epoch:'lpu_program_epoch_control', cluster:'lpu_fu_subsystem_cluster' } as Record<string,string>)[atlasPage ?? ''] ?? 'lpu_top')
+    else if (atlasPage !== 'top') atlasLocate(({ weights: 'lpu_dma_weight_schedule_port', data: 'lpu_dma_data_channel', transport:'lpu_transport_native_router', peer:'lpu_peer_subsystem', epoch:'lpu_program_epoch_control', cluster:dualHemisphere ? 'lpu_hemisphere' : 'lpu_fu_subsystem_cluster' } as Record<string,string>)[atlasPage ?? ''] ?? 'lpu_top')
     else { setViewMode('physical'); writeNavigationHistory({__rtlExplorer:true,viewMode:'physical',physicalBlockId:null,drillScopeId:null,selectedArchitectureNodeId:null,busDetailTarget:null}) }
   }
   const openIsa = (fu: IsaFu) => { setIsaInitialFu(fu); switchView('isa') }
@@ -439,12 +437,12 @@ export default function App() {
     if (node) { setSelectedPhysicalBlockId(node.blockId); navigateDrill(node.id) }
   }
   return <div className={`app-shell physical-era font-${fontScale} ${decoderFocusMode ? 'decoder-focus-mode' : ''}`}>
-    <header className="topbar"><div className="brand"><div className="brand-mark"><span /><span /><span /></div><div><h1>LPU RTL</h1><p>Architecture Explorer</p></div></div><nav className="view-switcher" aria-label="架构视图">{viewOptions.map((option) => <button key={option.value} className={viewMode === option.value ? 'active' : ''} onClick={() => switchView(option.value)}><span>{option.label}</span><small>{option.hint}</small></button>)}</nav>{!decoderFocusMode && <div className="topbar-actions"><div className="font-scale-control" title="全局字体大小"><button className={fontScale === 'compact' ? 'active' : ''} onClick={() => setFontScale('compact')}>A−</button><button className={fontScale === 'comfortable' ? 'active' : ''} onClick={() => setFontScale('comfortable')}>A</button><button className={fontScale === 'large' ? 'active' : ''} onClick={() => setFontScale('large')}>A＋</button></div><button className="icon-button" onClick={() => setWarningsOpen(true)} title="解析告警"><span>△</span><b>{snapshot.warnings.length}</b></button>{publicSnapshotMode ? <><span className="wip-status">PUBLIC SNAPSHOT</span><a className="quiet-button export-action" href="/data/architecture-snapshot.json" download>导出 Snapshot</a></> : <><button className="quiet-button import-action" onClick={() => importInput.current?.click()}>导入</button><a className="quiet-button export-action" href="/api/export" download>导出 Snapshot</a><button className="primary-button" onClick={() => setSettingsOpen(true)}>重新扫描 RTL</button><input ref={importInput} type="file" accept="application/json,.json" hidden onChange={(event) => event.target.files?.[0] && importSnapshot(event.target.files[0])} /></>}</div>}</header>
-    {!decoderFocusMode && <div className="status-strip"><span><i className="status-dot" /> SOURCE <code>{snapshot.project.projectRoot}</code></span><span>TOP <strong>{snapshot.summary.selectedTop}</strong></span><span className="wip-status" title={snapshot.project.statusNote ?? ''}>WIP RTL SNAPSHOT</span>{localAtlas ? <><span>TOP INSTANCES <strong>{snapshot.modules.find(m => m.name === 'lpu_top')?.instances.length}</strong></span><span>RTL FILES <strong>{snapshot.summary.sourceFileCount}</strong></span><span>{localAtlas === 'cluster' ? 'FU · 交互架构' : 'RTL · 矢量拓扑'}</span></> : <><span>FUNCTIONAL BLOCKS <strong>{snapshot.physicalArchitecture.summary.functionalBlockCount}</strong></span><span>DRILL NODES <strong>{snapshot.physicalArchitecture.drilldown.summary.nodeCount}</strong></span><span>SEMANTIC BUSES <strong>{snapshot.physicalArchitecture.drilldown.summary.interfaceCount}</strong></span></>}<span className="status-time">SCAN {new Date(snapshot.generatedAt).toLocaleString('zh-CN', { hour12: false })}</span></div>}
+    <header className="topbar"><div className="brand"><div className="brand-mark"><span /><span /><span /></div><div><h1>LPU RTL</h1><p>Architecture Explorer</p></div></div><nav className="view-switcher" aria-label="架构视图">{viewOptions.map((option) => <button key={option.value} className={viewMode === option.value ? 'active' : ''} onClick={() => switchView(option.value)}><span>{option.label}</span><small>{option.hint}</small></button>)}</nav>{!decoderFocusMode && <div className="topbar-actions"><div className="font-scale-control" title="全局字体大小"><button className={fontScale === 'compact' ? 'active' : ''} onClick={() => setFontScale('compact')}>A−</button><button className={fontScale === 'comfortable' ? 'active' : ''} onClick={() => setFontScale('comfortable')}>A</button><button className={fontScale === 'large' ? 'active' : ''} onClick={() => setFontScale('large')}>A＋</button></div><button className="icon-button" onClick={() => setWarningsOpen(true)} title="解析告警"><span>△</span><b>{snapshot.warnings.length}</b></button>{manualMode ? <>{referenceBase && <a className="quiet-button" href="/reference">历史矢量图</a>}<a className="primary-button" href="/scan">扫描工作区 ↗</a></> : publicSnapshotMode ? <><span className="wip-status">PUBLIC SNAPSHOT</span><a className="quiet-button export-action" href="/data/architecture-snapshot.json" download>导出 Snapshot</a></> : <><a className="quiet-button" href="/">返回发布图册</a><button className="quiet-button import-action" onClick={() => importInput.current?.click()}>导入</button><a className="quiet-button export-action" href="/api/export" download>导出 Snapshot</a><button className="primary-button" onClick={() => setSettingsOpen(true)}>重新扫描 RTL</button><input ref={importInput} type="file" accept="application/json,.json" hidden onChange={(event) => event.target.files?.[0] && importSnapshot(event.target.files[0])} /></>}</div>}</header>
+    {!decoderFocusMode && <div className="status-strip"><span><i className="status-dot" /> SOURCE <code>{snapshot.project.projectRoot}</code></span><span>TOP <strong>{snapshot.summary.selectedTop}</strong></span><span className="wip-status" title={snapshot.project.statusNote ?? ''}>{manualMode ? "手动发布 · 冻结快照" : "WIP RTL SNAPSHOT"}</span>{localAtlas ? <><span>TOP INSTANCES <strong>{snapshot.modules.find(m => m.name === 'lpu_top')?.instances.length}</strong></span><span>RTL FILES <strong>{snapshot.summary.sourceFileCount}</strong></span><span>{localAtlas === 'cluster' ? 'FU · 交互架构' : 'RTL · 矢量拓扑'}</span></> : <><span>FUNCTIONAL BLOCKS <strong>{snapshot.physicalArchitecture.summary.functionalBlockCount}</strong></span><span>DRILL NODES <strong>{snapshot.physicalArchitecture.drilldown.summary.nodeCount}</strong></span><span>SEMANTIC BUSES <strong>{snapshot.physicalArchitecture.drilldown.summary.interfaceCount}</strong></span></>}<span className="status-time">{manualMode?'快照基准':'SCAN'} {new Date(snapshot.generatedAt).toLocaleString('zh-CN', { hour12: false })}</span></div>}
     {error && <div className="error-banner global-error"><span>{error}</span><button onClick={() => setError('')}>×</button></div>}
-    {localAtlas ? <DrawioAtlas snapshot={snapshot} pageKey={localAtlas} onPage={openAtlas} onLocate={atlasLocate} onInteractive={openInteractive} views={drillViewportState.current}>{localAtlas === 'cluster' && physicalGraph(true)}</DrawioAtlas> : <main className={`workspace ${configurationMode ? 'configuration-workspace' : ''} ${viewMode === 'isa' ? 'isa-workspace' : ''} ${decoderFocusMode ? 'decoder-focus-workspace' : ''} ${leftSidebarOpen ? 'left-sidebar-open' : ''} ${rightSidebarOpen ? 'right-sidebar-open' : ''}`}>
+    {localAtlas ? <DrawioAtlas pageKey={localAtlas} onPage={openAtlas} onLocate={atlasLocate} onInteractive={openInteractive} views={drillViewportState.current}>{localAtlas === 'cluster' && physicalGraph(true)}</DrawioAtlas> : <main className={`workspace ${configurationMode ? 'configuration-workspace' : ''} ${viewMode === 'isa' ? 'isa-workspace' : ''} ${decoderFocusMode ? 'decoder-focus-workspace' : ''} ${leftSidebarOpen ? 'left-sidebar-open' : ''} ${rightSidebarOpen ? 'right-sidebar-open' : ''}`}>
       <aside className={`left-panel auto-sidebar ${leftSidebarOpen ? 'is-open' : ''}`}><button className="sidebar-edge-trigger left-edge" onClick={() => setLeftSidebarOpen((value) => !value)} aria-label={leftSidebarOpen ? '收起左侧导航' : '展开左侧导航'}>{leftSidebarOpen ? '‹' : '›'}</button><div className="search-block"><div className="search-box"><span>⌕</span><input value={query} onChange={(event) => { setQuery(event.target.value); setShowSearch(true) }} onFocus={() => setShowSearch(true)} placeholder="搜索功能块、RTL、接口、信号…" />{query && <button onClick={() => setQuery('')}>×</button>}</div>{showSearch && query.trim() && <div className="search-results"><div className="search-results-head"><span>{searchResults.length} 个结果</span><button onClick={() => setShowSearch(false)}>关闭</button></div>{searchResults.length ? searchResults.map((result) => <button key={result.id} onClick={() => selectSearchResult(result)}><span className={`search-kind ${result.kind}`}>{result.kind}</span><span><strong>{result.title}</strong><small>{result.subtitle}</small></span></button>) : <p>没有匹配项</p>}</div>}{!physicalMode && <label className="check-row"><input type="checkbox" checked={hideUnrelated} onChange={(event) => setHideUnrelated(event.target.checked)} /><span>搜索时隐藏无关模块</span></label>}</div>
-        {physicalMode ? <><div className="left-section-heading"><div><span>PHYSICAL REGIONS</span><small>功能拓扑导航 · RTL-backed parameters</small></div></div><div className="tree-scroll"><PhysicalNavigator regions={snapshot.physicalArchitecture.regions} blocks={snapshot.physicalArchitecture.blocks} selectedBlockId={selectedPhysicalBlockId} query={query} onSelectBlock={selectPhysicalBlock} /></div><div className="left-footer physical-evidence-legend"><label>EVIDENCE</label><div className="legend"><span><i className="evidence-dot status-rtl-confirmed" />RTL confirmed</span><span><i className="evidence-dot status-architecture-inferred" />architecture inferred</span><span><i className="evidence-dot status-needs-review" />needs review</span></div></div></> : <><div className="left-section-heading"><div><span>RTL HIERARCHY</span><small>源码导航 · {snapshot.hierarchy.nodes.length} symbolic instances</small></div><div className="tree-actions"><button onClick={() => setExpanded(new Set(snapshot.hierarchy.nodes.map((node) => node.id)))}>＋</button><button onClick={() => setExpanded(new Set(snapshot.hierarchy.nodes.filter((node) => node.depth === 0).map((node) => node.id)))}>−</button></div></div><div className="tree-scroll"><HierarchyTree nodes={hideUnrelated && query.trim() ? snapshot.hierarchy.nodes.filter((node) => matchedIds.has(node.id) || [...matchedIds].some((id) => id.startsWith(`${node.id}.`))) : snapshot.hierarchy.nodes} modules={moduleMap} selectedId={selectedNodeId} expanded={expanded} matchedIds={matchedIds} legacyIds={legacyIds} onSelect={(id) => selectNode(id, true)} onToggle={toggleNode} /></div><div className="left-footer"><label>TOP MODULE</label><select value={snapshot.summary.selectedTop ?? ''} disabled={topBusy || publicSnapshotMode} title={publicSnapshotMode ? '公网 Snapshot 使用构建时选定的 Top' : undefined} onChange={(event) => changeTop(event.target.value)}>{snapshot.modules.slice().sort((a, b) => a.name.localeCompare(b.name)).map((module) => <option key={module.id} value={module.name}>{module.name}</option>)}</select></div></>}
+        {physicalMode ? <><div className="left-section-heading"><div><span>PHYSICAL REGIONS</span><small>功能拓扑导航 · RTL-backed parameters</small></div></div><div className="tree-scroll"><PhysicalNavigator regions={snapshot.physicalArchitecture.regions} blocks={snapshot.physicalArchitecture.blocks} selectedBlockId={selectedPhysicalBlockId} query={query} onSelectBlock={selectPhysicalBlock} /></div><div className="left-footer physical-evidence-legend"><label>EVIDENCE</label><div className="legend"><span><i className="evidence-dot status-rtl-confirmed" />RTL confirmed</span><span><i className="evidence-dot status-architecture-inferred" />architecture inferred</span><span><i className="evidence-dot status-needs-review" />needs review</span></div></div></> : <><div className="left-section-heading"><div><span>RTL HIERARCHY</span><small>源码导航 · {snapshot.hierarchy.nodes.length} symbolic instances</small></div><div className="tree-actions"><button onClick={() => setExpanded(new Set(snapshot.hierarchy.nodes.map((node) => node.id)))}>＋</button><button onClick={() => setExpanded(new Set(snapshot.hierarchy.nodes.filter((node) => node.depth === 0).map((node) => node.id)))}>−</button></div></div><div className="tree-scroll"><HierarchyTree nodes={hideUnrelated && query.trim() ? snapshot.hierarchy.nodes.filter((node) => matchedIds.has(node.id) || [...matchedIds].some((id) => id.startsWith(`${node.id}.`))) : snapshot.hierarchy.nodes} modules={moduleMap} selectedId={selectedNodeId} expanded={expanded} matchedIds={matchedIds} legacyIds={legacyIds} onSelect={(id) => selectNode(id, true)} onToggle={toggleNode} /></div><div className="left-footer"><label>TOP MODULE</label><select value={snapshot.summary.selectedTop ?? ''} disabled={topBusy || !scanMode} title={!scanMode ? '只读快照使用发布时选定的 Top' : undefined} onChange={(event) => changeTop(event.target.value)}>{snapshot.modules.slice().sort((a, b) => a.name.localeCompare(b.name)).map((module) => <option key={module.id} value={module.name}>{module.name}</option>)}</select></div></>}
       </aside>
       <section className="graph-panel">
         {!decoderFocusMode && <div className={`graph-toolbar architecture-toolbar ${viewMode === 'functional' ? 'functional-toolbar' : ''}`}>{viewMode === 'hierarchy' ? <><div className="scope-navigation"><span className="eyebrow">RTL HIERARCHY</span><div className="breadcrumbs">{breadcrumbs.map((item, index) => <button key={item.id} onClick={() => { setFocusId(item.id); selectNode(item.id) }} className={index === breadcrumbs.length - 1 ? 'active' : ''}>{item.displayName}</button>)}</div><strong>Containment uses nesting; semantic buses remain traceable in the inspector.</strong></div><div className="graph-controls-row"><label className="legacy-toggle"><input type="checkbox" checked={showLegacy} onChange={(event) => setShowLegacy(event.target.checked)} /><span>显示辅助 direct-instantiation 路径</span></label></div></> : <><div className="scope-navigation"><span className="eyebrow">{viewMode === 'functional' ? 'FUNCTIONAL BLOCK DETAIL' : 'LPU SYSTEM ARCHITECTURE'}</span><strong>{viewMode === 'functional' ? selectedPhysicalBlock?.displayName ?? 'Select a block' : 'West Hemisphere · Central VXM · East Hemisphere'}</strong></div>{viewMode !== 'functional' && <div className="graph-controls-row physical-controls"><div className="plane-switch"><button className={planeFilter === 'all' ? 'active' : ''} onClick={() => setPlaneFilter('all')}>ALL</button><button className={planeFilter === 'data' ? 'active' : ''} onClick={() => setPlaneFilter('data')}>DATA PLANE</button><button className={planeFilter === 'control' ? 'active' : ''} onClick={() => setPlaneFilter('control')}>CONTROL PLANE</button></div><input value={signalQuery} onChange={(event) => setSignalQuery(event.target.value)} placeholder="筛选物理接口…" /></div>}</>}

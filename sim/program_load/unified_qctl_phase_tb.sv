@@ -1,7 +1,7 @@
 `timescale 1ns/1ps
 module unified_qctl_phase_tb;
  import lpu_qctl_pkg::*;
- bit clk_i=0,rst_ni=0,run=0,cfg=0,pv=0,lv=0,ev=0,ack=0;
+ logic clk_i=0,rst_ni=0,run=0,cfg=0,pv=0,lv=0,ev=0,ack=0;
  always #5 clk_i=~clk_i;
  logic [7:0] q; logic [8:0] addr;logic [95:0] rec;
  wire pr,lr,er,receipt,prime,done,fault; wire [7:0] code;

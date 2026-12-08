@@ -5,7 +5,7 @@ module unified_vxm_fp16_tb;
  logic [63:0] sv;logic [4095:0] sd;wire[63:0] ov;wire[4095:0] od;
  logic[255:0] image[2];logic[15:0] inp[64],expected[64];int fired=0,outputs=0,ticks=0;
  lpu_vxm_subsystem #(.TILES(1),.IMEM_DEPTH(16)) dut(.clk_i(clk),.rst_ni(rst),.program_reset_i(1'b0),.run_i(run),.schedule_cycle_i(cy),
- .compat_issue_i(1'b0),.compat_op_i(2'b0),.compat_word_i(90'b0),.program_valid_i(v),.program_ready_o(ready),.program_control_i(ctrl),
+ .lut_config_valid_i('0),.lut_config_bank_i('0),.lut_config_input_min_i('0),.lut_config_segment_width_i('0),.lut_write_valid_i('0),.lut_write_bank_i('0),.lut_write_address_i('0),.lut_write_k_i('0),.lut_write_b_i('0),.lut_write_log_i('0),.program_valid_i(v),.program_ready_o(ready),.program_control_i(ctrl),
  .program_destination_i(dst),.program_address_i(addr),.program_data_i(data),.program_strb_i(4'b0111),.program_last_i(last),
  .frontend_ready_o(primed),.west_from_mem_valid_i(sv),.west_from_mem_data_i(sd),.external_east_valid_i('0),.external_east_data_i('0),
  .east_to_mem_valid_o(ov),.east_to_mem_data_o(od),.fault_o(fault));

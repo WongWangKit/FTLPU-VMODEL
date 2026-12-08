@@ -2,7 +2,8 @@
 // vectors. Read bursts reserve ALL their vector slots before AR is published.
 // The native MEM port completes one (non-stallable once begun) wave at a time.
 module lpu_dma_data_channel #(parameter W=256, RT=128, Q=384, ROWS=2048, BANKS=104,
- parameter bit EXPLICIT_MEM_LAYOUT=0)(
+ parameter bit EXPLICIT_MEM_LAYOUT=0, parameter int MEM_SLOTS=1,MAX_VECTOR_BURST=16,
+ parameter int WIRE_BEAT_BYTES=W/8)(
  input logic clk_i,rst_ni,enable_i,isolated_i,cancel_i,
  input logic desc_valid_i,output logic desc_ready_o,input logic store_i,hem_i,
  input logic [6:0] bank_i,input logic [2:0] lane_i,input logic [14:0] row_i,
@@ -23,7 +24,9 @@ module lpu_dma_data_channel #(parameter W=256, RT=128, Q=384, ROWS=2048, BANKS=1
  input tri0 indexed_i,input logic [63:0] index_addr_i,input logic [31:0] row_limit_i
 );
  localparam BYTES=W/8, ID_CAP=(Q-1<RT)?Q-1:RT;
- logic active,stop,store,waiting,wr,aw_sent,w_sent;
+ logic active,stop,store,wr,aw_sent,w_sent;
+ logic [$clog2(MEM_SLOTS+1)-1:0] mem_due;
+ wire waiting=mem_due!=0;
  logic [31:0] left,rows_left,stride; logic [63:0] addr;
  logic [14:0] row;logic [7:0] chunk,w_index,r_index;
  logic [31:0] rx_promised,b_due;
@@ -68,28 +71,31 @@ module lpu_dma_data_channel #(parameter W=256, RT=128, Q=384, ROWS=2048, BANKS=1
  // RX cannot pop, then drain subsequent accepted bursts without replay.
  assign rready=lenv && (stop || rxr || (rvalid && rresp!=0));
  assign b_expected=b_due!=0;
- assign mem_req=active && !isolated_i && !cancel_i && !stop && !waiting &&
+ assign mem_req=active && !isolated_i && !cancel_i && !stop && mem_due<MEM_SLOTS &&
    !(rvalid && rresp!=0) && !(bvalid && bresp!=0) &&
-   rows_left!=0 && (store?tx_level<RT:rxv);
+   rows_left!=0 && (store?(int'(tx_level)+int'(mem_due)<RT):rxv);
  assign mem_write=!store;assign mem_data=rx_data;assign mem_row=row;
  wire mem_fire=mem_req && mem_ready;
  assign awvalid=wr && !aw_sent;assign wvalid=wr && !w_sent && txv;
  assign wlast=w_index==awlen;
  integer n,limit_beats;
  always_comb begin
-   n=left>16?16:int'(left);
+   n=left>MAX_VECTOR_BURST?MAX_VECTOR_BURST:int'(left);
+   if(WIRE_BEAT_BYTES>BYTES && n>MAX_VECTOR_BURST-int'(addr%WIRE_BEAT_BYTES)/BYTES)
+      n=MAX_VECTOR_BURST-int'(addr%WIRE_BEAT_BYTES)/BYTES;
    limit_beats=(4096-int'(addr[11:0]))/BYTES;
    if(n>limit_beats)n=limit_beats;
    if(stride!=BYTES && n>1)n=1;
    if(store)begin if(n>int'(tx_level))n=int'(tx_level);end
    else if(n>RT-int'(rx_promised))n=RT-int'(rx_promised);
  end
- initial if(RT<1 || Q<2 || BANKS>128 || ROWS>32768) $fatal(1,"data channel geometry");
+ initial if(RT<1 || Q<2 || BANKS>128 || ROWS>32768 || MEM_SLOTS<1 ||
+            MAX_VECTOR_BURST<1 || MAX_VECTOR_BURST>128) $fatal(1,"data channel geometry");
  always_ff @(posedge clk_i or negedge rst_ni)
  if(!rst_ni)begin active<=0;stop<=0;result_valid_o<=0;result_error_o<=0;result_tag_o<=0;
     store<=0;mem_hem<=0;mem_bank<=0;mem_lane<=0;row<=0;addr<=0;left<=0;rows_left<=0;stride<=0;
     index_phase<=0;index_sent<=0;index_addr<=0;row_limit<=0;
-    waiting<=0;wr<=0;aw_sent<=0;w_sent<=0;arvalid<=0;araddr<=0;arlen<=0;
+    mem_due<=0;wr<=0;aw_sent<=0;w_sent<=0;arvalid<=0;araddr<=0;arlen<=0;
     awaddr<=0;awlen<=0;chunk<=0;w_index<=0;r_index<=0;rx_promised<=0;b_due<=0;row_step_q<=0;mem_stream<=0;end
  else if(!isolated_i) begin
    if(result_valid_o&&result_ready_i)result_valid_o<=0;
@@ -100,11 +106,11 @@ module lpu_dma_data_channel #(parameter W=256, RT=128, Q=384, ROWS=2048, BANKS=1
      store<=store_i;rows_left<=count_i;left<=count_i;addr<=addr_i;stride<=stride_i;
      row_step_q<=row_step;mem_stream<=EXPLICIT_MEM_LAYOUT ? fabric_stream_i :
        (store_i ? 5'(lane_i) : 5'd24+lane_i);
-     rx_promised<=0;b_due<=0;waiting<=0;r_index<=0;
+     rx_promised<=0;b_due<=0;mem_due<=0;r_index<=0;
    end else if(active)begin
      if(fault)stop<=1;
-     if(mem_fire)begin waiting<=1;rows_left<=rows_left-1;row<=row+row_step_q;end
-     if(mem_ret)waiting<=0;
+     mem_due<=mem_due+int'(mem_fire)-int'(mem_ret);
+     if(mem_fire)begin rows_left<=rows_left-1;row<=row+row_step_q;end
      if(index_phase && !index_sent && !arvalid && !stop && !fault)begin
        arvalid<=1;araddr<=index_addr & ~64'(BYTES-1);arlen<=0;end
      if(index_phase && rfire)begin

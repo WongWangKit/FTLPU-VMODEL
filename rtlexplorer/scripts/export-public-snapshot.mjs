@@ -8,13 +8,13 @@ const dataDirectory = path.join(appRoot, 'data')
 const publicDataDirectory = path.join(appRoot, 'public', 'data')
 const snapshotPath = path.join(dataDirectory, 'architecture-snapshot.json')
 const configurationOverviewPath = path.join(dataDirectory, 'configuration-overview.json')
-const outputPath = path.join(publicDataDirectory, 'architecture-snapshot.json')
+const outputPath = process.argv[2] === '--output' && process.argv[3] ? path.resolve(process.argv[3]) : path.join(publicDataDirectory, 'architecture-snapshot.json')
 
 const snapshot = JSON.parse(await fs.readFile(snapshotPath, 'utf8'))
 let configurationOverview = snapshot.configurationOverview
 
 try {
-  configurationOverview = JSON.parse(await fs.readFile(configurationOverviewPath, 'utf8'))
+  if (process.argv[2] !== '--output') configurationOverview = JSON.parse(await fs.readFile(configurationOverviewPath, 'utf8'))
 } catch {
   // Older snapshots already embed configurationOverview.
 }
@@ -64,6 +64,6 @@ for (const pattern of forbiddenPatterns) {
   if (pattern.test(serialized)) throw new Error(`Public snapshot still contains forbidden local or secret material: ${pattern}`)
 }
 
-await fs.mkdir(publicDataDirectory, { recursive: true })
+await fs.mkdir(path.dirname(outputPath), { recursive: true })
 await fs.writeFile(outputPath, serialized, 'utf8')
-console.log(`Public snapshot written: ${outputPath} (${Buffer.byteLength(serialized)} bytes)`)
+console.log(`Read-only snapshot written: ${outputPath} (${Buffer.byteLength(serialized)} bytes)`)

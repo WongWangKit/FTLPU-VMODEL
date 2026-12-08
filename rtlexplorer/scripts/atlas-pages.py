@@ -6,10 +6,10 @@ def page(key, title, group, scope, note, *rows):
 def row(title, *path): return (title, path)
 TOP='lpu_top'
 PC='u_program_control'; PA='u_program_axi_read'; AX='u_shared'; DA='u_data'
-EX='u_expert'; WS='u_weight_schedule'; PE='u_peer_subsystem'; FU='u_fu_subsystems'
+EX='u_expert'; WS='u_weight_schedule'; PE='u_peer_subsystem'; FU='u_half'
 RT='u_transport_native_router'; WA='u_transport_wave_arbiter'; CT='u_transport_control'; AD='u_transport_context_admission'; EP='u_epoch'
 BUS='@AXI 主接口|m_axi_*'; HOST='@主机命令|program_command_write_*'
-page('top','LPU 顶层 · 从 Host 到执行阵列','总览',TOP+' lpu_fu_subsystem_cluster','原生执行路径；直接实例与区域前端分层绘制。')
+page('top','LPU 顶层 · 从 Host 到执行阵列','总览',TOP+' lpu_hemisphere','原生执行路径；直接实例与区域前端分层绘制。')
 page('ddr','外部存储边界','边界与 AXI',TOP+' lpu_dma_shared_axi','RTL 核对终点是 m_axi_* 引脚；外部可能连接 DRAM 控制器、互连或测试平台，源码未确认其实现。',
  row('读事务',AX,'m_axi_ar*',BUS,'地址请求', '@外部读服务|实现未指定'),
  row('读返回','@外部读服务|实现未指定','读数据',BUS,'m_axi_r*',AX),
@@ -54,29 +54,29 @@ page('transport','Transport · 准入、仲裁与路由','DMA 与 Transport',TOP
 page('epoch','Epoch · 装载、启动与取消','程序与控制',TOP+' lpu_program_epoch_control','u_epoch 是叶模块。load_fire、start_fire 和 drain 条件由顶层组合；没有单独的“复位控制器”子实例。',
  row('输入事件',PC,'load_complete · start_ack',EP,'admit_epoch',CT),
  row('取消读事务','@主机取消 / 重置|program_cancel_valid_i · program_reset_i','cancel · reload',EP,'cancel_transport',PA),
- row('排空与重装',FU,'endpoint_execution_drained',EP,'reload_ack',PC))
-page('cluster','FU 集群 · 装载网络与双向流','执行集群','lpu_fu_subsystem_cluster','半球索引 h=0 东、h=1 西；大框只表示逻辑通路。QCTL 独立生成，不能把两类 Relay 合成一条链。',
- row('程序分发','@集群装载口|endpoint_load_*','区域选择','u_relay','目标端口','@本地指令入口|MEM / SXM / MXM'),
+ row('排空与重装','u_execution_control','endpoint_execution_drained',EP,'reload_ack',PC))
+page('cluster','FU 集群 · 装载网络与双向流','执行集群','lpu_top lpu_hemisphere','半球索引 h=0 东、h=1 西；大框只表示逻辑通路。QCTL 独立生成，不能把两类 Relay 合成一条链。',
+ row('程序分发','@半球装载口|endpoint_load_*','区域选择','u_relay','目标端口','@本地指令入口|MEM / SXM / MXM'),
  row('原生矩阵队列','u_issue_frontend','enqueue · launch','@原生 MXM|g_native.u_execution'),
- row('SXM 本地时序','u_calendar','launch · word_q','u_sxm_subsystem'),
- row('片内数据流','u_vxm_subsystem','east_to_mem/mem_to_vxm_west','u_mem_subsystem','mem_east/sxm_west','u_sxm_subsystem','sxm_east/mxm_west','@原生 MXM|g_native.u_execution'),
+ row('SXM 本地时序','u_calendar','launch · word_q','u_sxm_fifo'),
+ row('片内数据流','u_vxm_subsystem','east_to_mem/mem_to_vxm_west','u_mem_subsystem','mem_east/sxm_west','u_sxm_fifo','sxm_east/mxm_west','@原生 MXM|g_native.u_execution'),
  row('DMA 与队列控制','@Native MEM|dma_req_i','dma 请求/读返回','u_mem_subsystem'),
- row('独立事件网络','@集群 QCTL 口|qctl_event_*','事件 / 分区'.replace(' / ',' · '),'u_qctl_fabric'))
+ row('独立事件网络','@全局 QCTL 口|qctl_event_*','事件 / 分区'.replace(' / ',' · '),'u_qctl_fabric'))
 for side,region,h in [('west','西',1),('east','东',0)]:
     grp=region+'半球'
-    page(side+'-mem',region+'侧 MEM · iMEM、DMA 与 SRAM 通路',grp,'lpu_fu_subsystem_cluster lpu_mem_subsystem','h='+str(h)+'；原生 MEM 路径。执行命令与 DMA wave 合并到 bank 入口；写入、执行与数据返回分开。',
+    page(side+'-mem',region+'侧 MEM · iMEM、DMA 与 SRAM 通路',grp,'lpu_hemisphere lpu_mem_subsystem','h='+str(h)+'；原生 MEM 路径。执行命令与 DMA wave 合并到 bank 入口；写入、执行与数据返回分开。',
      row('本地指令','@区域分发|bank_data_i','写入 / PRIME'.replace(' / ',' · '),'u_frontend','local_issue_*','@Bank 发射选择|bank_valid · bank_inst'),
      row('DMA 进入片内','@集群 DMA 口|dma_req_i','请求与载荷','u_mem_wave','wave_valid · data','u_native_mem'),
      row('读回与边界','u_native_mem','ev · ed','u_mem_wave','DMA 返回','@集群返回|dma_ret_o · dma_rdata_o'))
-    page(side+'-sxm',region+'侧 SXM · 双向流与执行核',grp,'lpu_fu_subsystem_cluster lpu_sxm_subsystem','h='+str(h)+'；ENABLE_SXM_VXM_EXECUTION 打开时的执行路径。边界按选中的流读取，执行核返回 consume 或写入数据。',
+    page(side+'-sxm',region+'侧 SXM · 双向流与执行核',grp,'lpu_hemisphere lpu_sxm_fifo_execution','h='+str(h)+'；ENABLE_SXM_VXM_EXECUTION 打开时的执行路径。边界按选中的流读取，FIFO 核执行转置或整段旋转。',
      row('向外流','@来自 MEM|east_inner_*','east valid · data','boundary','east_outer_*','@送往 MXM|sxm_east_*'),
      row('向内流','@来自 MXM|west_outer_*','west valid · data','boundary','west_inner_*','@送往 MEM|sxm_west_*'),
-     row('执行与回写','@指令发射|ctrl_issue_i · exec_issue_i','操作 · 上下文','u_execution','take · wv · wd/rv · rd','boundary'))
-    page(side+'-mxm',region+'侧 MXM · 原生矩阵通路',grp,'lpu_fu_subsystem_cluster lpu_mxm_native_stream lpu_mxm_core','h='+str(h)+'；LEGACY_MXM=0 且 local_mxm_gen < ACTIVE_MXMS。下排三个实例在 u_core 内，不把兼容实现算作并行硬件。',
+     row('执行与回写','u_calendar','发射 · 操作数','u_sxm_fifo','take · wv · wd/rv · rd','boundary'))
+    page(side+'-mxm',region+'侧 MXM · 原生矩阵通路',grp,'lpu_hemisphere lpu_mxm_native_stream lpu_mxm_core','h='+str(h)+'；LEGACY_MXM=0 且 local_mxm_gen < ACTIVE_MXMS。下排三个实例在 u_core 内，不把兼容实现算作并行硬件。',
      row('五路发射','u_issue_frontend','enqueue · launch','@原生包装|g_native.u_execution','payload · launch','u_core'),
      row('部分和到结果','u_frontend','partial_*','u_result_return','returned_*','u_backend'),
      row('流接口','@SXM 边界|sxm_east_*','east_valid_i','@原生包装|g_native.u_execution','west_valid_o','@向 SXM 合流|local_mxm_west_*'))
-page('vxm','中央 VXM · 配置、执行与流返回','中央执行','lpu_fu_subsystem_cluster lpu_vxm_subsystem','使用产品 filelist 中的 ICU/VXM 定义。按队列载入配置；有配置的顺序执行路径与 compat_issue 旁路不同。',
+page('vxm','中央 VXM · 配置、执行与流返回','中央执行','lpu_top lpu_vxm_subsystem','使用产品 filelist 中的 ICU/VXM 定义。按队列载入配置；有配置的顺序执行路径与 compat_issue 旁路不同。',
  row('按队列装载','u_frontend','dispatch_valid','u_config_fifo','native_local · count','@配置组包|bundle_local · bundle_count'),
  row('顺序执行','@配置组包|command_fire','bundle_*','u_instruction_controller','execute_valid','u_execution'),
  row('数据面','@两侧 MEM|mem_to_vxm_west_*','west_from_mem_*','u_execution','east_to_mem_*','@MEM 返回口|east_to_mem_*'))
