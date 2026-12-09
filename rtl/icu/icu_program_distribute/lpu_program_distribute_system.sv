@@ -7,29 +7,29 @@ module lpu_program_distribute_system (
 
 	input logic load_distribute_valid_i,
 	output logic load_distribute_ready_o,
-	input logic [lpu_program_load_pkg::PROGRAM_LOAD_CONTROL_WIDTH-1:0] load_distribute_control_i,
+	input logic [lpu_icu_program_load_pkg::PROGRAM_LOAD_CONTROL_WIDTH-1:0] load_distribute_control_i,
 	input logic [127:0] load_distribute_data_i,
 	input logic [3:0] load_distribute_strb_i,
 	input logic [1:0] load_distribute_scope_i,
-	input logic [lpu_program_load_pkg::PROGRAM_DESTINATION_WIDTH-1:0]
+	input logic [lpu_icu_program_load_pkg::PROGRAM_DESTINATION_WIDTH-1:0]
 		load_distribute_destination_i,
 	input logic [16:0] load_distribute_imem_address_i,
 	input logic load_distribute_last_i,
 
-	output logic [lpu_program_load_pkg::PROGRAM_RELAY_PORT_COUNT-1:0] mem_program_valid_o,
-	input logic [lpu_program_load_pkg::PROGRAM_RELAY_PORT_COUNT-1:0] mem_program_ready_i,
-	output logic [lpu_program_load_pkg::PROGRAM_RELAY_PORT_COUNT*
-		lpu_program_load_pkg::PROGRAM_LOAD_CONTROL_WIDTH-1:0] mem_program_control_o,
-	output logic [lpu_program_load_pkg::PROGRAM_RELAY_PORT_COUNT*
-		lpu_program_load_pkg::PROGRAM_DESTINATION_WIDTH-1:0]
+	output logic [lpu_icu_program_load_pkg::PROGRAM_RELAY_PORT_COUNT-1:0] mem_program_valid_o,
+	input logic [lpu_icu_program_load_pkg::PROGRAM_RELAY_PORT_COUNT-1:0] mem_program_ready_i,
+	output logic [lpu_icu_program_load_pkg::PROGRAM_RELAY_PORT_COUNT*
+		lpu_icu_program_load_pkg::PROGRAM_LOAD_CONTROL_WIDTH-1:0] mem_program_control_o,
+	output logic [lpu_icu_program_load_pkg::PROGRAM_RELAY_PORT_COUNT*
+		lpu_icu_program_load_pkg::PROGRAM_DESTINATION_WIDTH-1:0]
 		mem_program_destination_o,
-	output logic [lpu_program_load_pkg::PROGRAM_RELAY_PORT_COUNT*17-1:0]
+	output logic [lpu_icu_program_load_pkg::PROGRAM_RELAY_PORT_COUNT*17-1:0]
 		mem_program_imem_address_o,
-	output logic [lpu_program_load_pkg::PROGRAM_RELAY_PORT_COUNT*128-1:0]
+	output logic [lpu_icu_program_load_pkg::PROGRAM_RELAY_PORT_COUNT*128-1:0]
 		mem_program_data_o,
-	output logic [lpu_program_load_pkg::PROGRAM_RELAY_PORT_COUNT*4-1:0] mem_program_strb_o,
-	output logic [lpu_program_load_pkg::PROGRAM_RELAY_PORT_COUNT-1:0] mem_program_last_o,
-	input logic [lpu_program_load_pkg::PROGRAM_RELAY_PORT_COUNT-1:0] mem_program_error_i,
+	output logic [lpu_icu_program_load_pkg::PROGRAM_RELAY_PORT_COUNT*4-1:0] mem_program_strb_o,
+	output logic [lpu_icu_program_load_pkg::PROGRAM_RELAY_PORT_COUNT-1:0] mem_program_last_o,
+	input logic [lpu_icu_program_load_pkg::PROGRAM_RELAY_PORT_COUNT-1:0] mem_program_error_i,
 
 	output logic [3:0] mxm_program_valid_o,
 	input logic [3:0] mxm_program_ready_i,
@@ -37,8 +37,8 @@ module lpu_program_distribute_system (
 	output logic [1:0] sxm_program_valid_o,
 	input logic [1:0] sxm_program_ready_i,
 	input logic [1:0] sxm_program_error_i,
-	output logic [2*lpu_program_load_pkg::PROGRAM_LOAD_CONTROL_WIDTH-1:0] outer_program_control_o,
-	output logic [2*lpu_program_load_pkg::PROGRAM_DESTINATION_WIDTH-1:0]
+	output logic [2*lpu_icu_program_load_pkg::PROGRAM_LOAD_CONTROL_WIDTH-1:0] outer_program_control_o,
+	output logic [2*lpu_icu_program_load_pkg::PROGRAM_DESTINATION_WIDTH-1:0]
 		outer_program_destination_o,
 	output logic [33:0] outer_program_address_o,
 	output logic [255:0] outer_program_data_o,
@@ -48,8 +48,8 @@ module lpu_program_distribute_system (
 	output logic vxm_program_valid_o,
 	input logic vxm_program_ready_i,
 	input logic vxm_program_error_i,
-	output logic [lpu_program_load_pkg::PROGRAM_LOAD_CONTROL_WIDTH-1:0] vxm_program_control_o,
-	output logic [lpu_program_load_pkg::PROGRAM_DESTINATION_WIDTH-1:0] vxm_program_destination_o,
+	output logic [lpu_icu_program_load_pkg::PROGRAM_LOAD_CONTROL_WIDTH-1:0] vxm_program_control_o,
+	output logic [lpu_icu_program_load_pkg::PROGRAM_DESTINATION_WIDTH-1:0] vxm_program_destination_o,
 	output logic [16:0] vxm_program_address_o,
 	output logic [127:0] vxm_program_data_o,
 	output logic [3:0] vxm_program_strb_o,
@@ -59,7 +59,7 @@ module lpu_program_distribute_system (
 	output logic fault_o,
 	output logic [5:0] fault_code_o
 );
-	import lpu_program_load_pkg::*;
+	import lpu_icu_program_load_pkg::*;
 
 	localparam logic [5:0] FAULT_NONE = 6'd0;
 	localparam logic [5:0] FAULT_ROUTE = 6'd1;

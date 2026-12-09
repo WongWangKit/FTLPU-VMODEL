@@ -22,7 +22,7 @@ module top_profile_tb;
     if (dut.DMA_VECTOR_BYTES!=16 || $bits(dut.m_axi_rdata_i)!=128 ||
         $bits(dut.mem_east_edge_data_i)!=N*64 || dut.PROGRAM_MXMS_PER_HEMISPHERE!=1 ||
         `CL.gen_vxm_execution.u_vxm_subsystem.u_execution.u_control.TILES!=T ||
-        `H1.gen_sxm_execution.u_sxm_fifo.T!=T ||
+        `H1.gen_sxm_execution.u_sxm_subsystem.u_execution.T!=T ||
         `H1.gen_mxm[0].g_native.u_execution.u_core.ROWS!=T ||
         `H1.u_mem_subsystem.T!=T) $fatal(1,"top-to-FU geometry");
     repeat(3) @(negedge clk);

@@ -1,7 +1,7 @@
 `timescale 1ns/1ps
 // Runtime-exclusive frontends, one payload pool. No extra data/align register.
 // Legacy native effective timing and v1 row timing both remain unchanged.
-module sxm_compatible_core #(
+module sxm_20261109_compatible_core #(
   parameter integer T=4, TIMER_BITS=16, PORT_STREAMS=16,
   localparam integer RAW_BITS=((240+8*T*(T<4?5:$clog2(8*T))+8+(T<4?3:$clog2(T)+1)+31)/32)*32
 ) (
@@ -113,7 +113,7 @@ module sxm_compatible_core #(
     .compat_write_rows_i(bank_wr),
     .compat_write_data_i(bank_wdata),
     .compat_read_data_o(bank_rdata));
-  sxm_compat_engine #(.T(T)) u_legacy(
+  sxm_20261109_compat_engine #(.T(T)) u_legacy(
     .clk_i,.rst_ni,.t_valid_i(compat_t_valid_i && legacy_accept),
     .p_valid_i(compat_p_valid_i && legacy_accept),
     .t_family_i(compat_t_family_i),.p_family_i(compat_p_family_i),

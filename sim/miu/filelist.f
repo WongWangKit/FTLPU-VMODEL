@@ -16,7 +16,6 @@ rtl/miu/lpu_miu_desc_fetch.sv
 rtl/miu/lpu_miu_gearbox.sv
 rtl/miu/lpu_miu_load_contexts.sv
 rtl/dma_native/lpu_dma_weight_window.sv
-rtl/dma_native/lpu_dma_weight_schedule_port.sv
 rtl/dma_native/lpu_dma_expert_loader.sv
 rtl/miu/lpu_miu_weight_ctrl.sv
 rtl/miu/lpu_miu_dma_planes.sv

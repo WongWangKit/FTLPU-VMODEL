@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 CM = ROOT.parent / 'FTLPU-CMODEL'
 CM_SHA = 'c7ae225b9cdd4a5fb5d96e7b1eabcf484dedc0ec'
-CORE = ['rtl/mem_native/' + s + '.sv' for s in [
+CORE = ['rtl/core/lpu_pkg.sv'] + ['rtl/mem_native/' + s + '.sv' for s in [
     'mem_bank_superlane_leaf', 'mem_bank_control_column', 'mem_logical_bank_column',
     'mem_slice', 'mem_group', 'mem_hemisphere']]
 

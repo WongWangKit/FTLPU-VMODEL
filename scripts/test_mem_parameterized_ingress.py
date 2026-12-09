@@ -12,7 +12,7 @@ import subprocess
 
 ROOT=Path(__file__).resolve().parents[1]
 BASELINE='8bcf3807dd4987aac3e25853b92c7e7d6757062f'
-CORE=[f'rtl/mem_native/{name}.sv' for name in (
+CORE=['rtl/core/lpu_pkg.sv'] + [f'rtl/mem_native/{name}.sv' for name in (
     'mem_bank_superlane_leaf','mem_bank_control_column','mem_logical_bank_column',
     'mem_slice','mem_group','mem_hemisphere','mem_c7_primitive_adapter')]
 

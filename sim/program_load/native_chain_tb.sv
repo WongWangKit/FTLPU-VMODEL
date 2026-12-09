@@ -198,8 +198,8 @@ function automatic [255:0] macro_beat(input int k);
 endfunction
 function automatic logic [255:0] rotate_image();
  logic [95:0] body;body='0;
- body[3+:32]=CAP;body[39+:15]=15'(ddr[6*64][14:0]);
- return {64'd0,body,96'h10000017}; // stream format, singleton ROT, compact shape 0
+ body[3+:32]=CAP;body[37+:15]=15'(ddr[6*64][14:0]);
+ return {64'd0,body,96'h17}; // stream format, singleton ROT, compact shape 0
 endfunction
 localparam int VXM_DISPATCH=RUN+RETURN_EXTRA-2; // dispatch+5 samples the MEM return
 function automatic logic [255:0] vxm_pair_image(input bit tail);
@@ -309,10 +309,11 @@ mem_west_edge_data_i='0;
    // Actual DDR bytes (96-bit control + compact singleton); no private
    // iMEM writes or execution forces. Start late enough to fill SR from its port.
    file_probe=1;fifo_test=1;body=0;body[3+:32]=SXM_START;
-   body[37+:2]=1;body[39+:6]=4;body[45+:6]=40;body[51]=1;
-   body[52+($clog2(PROBE_BYTES/8)<2?2:$clog2(PROBE_BYTES/8))+:11]=PROBE_BYTES/8-1;
-   body[63+($clog2(PROBE_BYTES/8)<2?2:$clog2(PROBE_BYTES/8))+:8]=7;
-   external_ddr[0]={64'd0,body,96'h10000017};
+   body[37+:6]=4;body[43+:6]=40;body[49]=1;
+   body[50+($clog2(PROBE_BYTES/8)<2?2:$clog2(PROBE_BYTES/8))+:2]=1;
+   body[54+($clog2(PROBE_BYTES/8)<2?2:$clog2(PROBE_BYTES/8))+:11]=PROBE_BYTES/8-1;
+   body[65+($clog2(PROBE_BYTES/8)<2?2:$clog2(PROBE_BYTES/8))+:8]=7;
+   external_ddr[0]={64'd0,body,96'h17};
    image_base=0;image_kind=5;image_q=0;image_bytes=24;image_word=12;image_mode=0;
    cmd(PROGRAM_LOADER_LOAD_IMEM,0);cmd(PROGRAM_LOADER_WAIT_DMA,0);
    cmd(PROGRAM_LOADER_COMMIT_QUEUE,0);

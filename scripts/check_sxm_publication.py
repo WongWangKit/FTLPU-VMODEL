@@ -123,7 +123,11 @@ try:
         raw = read(x['published'])
         if hashlib.sha256(raw).hexdigest() != x['published_sha256']:
             errors.append(dict(path=x['published'], rule='published_evidence_hash_changed'))
-    active_sources = (current_export if current_export is not None else m)['source_rtl_lf_sha256']
+    # After the pruning suite is retired, keep checking the same reviewed RTL
+    # hashes (the manifest blob from ef00bda), not the older WriteTap snapshot.
+    reviewed = current_export if current_export is not None else json.loads(
+        git('cat-file', 'blob', '5f79b65a52cb85cc60faa3217edf6f94f7d9cd1f'))
+    active_sources = reviewed['source_rtl_lf_sha256']
     for rel, expected in active_sources.items():
         if hashlib.sha256(read(rel).replace(b'\r\n', b'\n')).hexdigest() != expected:
             errors.append(dict(path=rel, rule='RTL_changed_since_evidence_export'))
@@ -147,15 +151,10 @@ ignored = ['.env', '.aws/credentials', 'config/tools.local.json', 'tmp/compile.o
            'sim/sxm_writetap/results/test/synthesized.v',
            'sim/sxm_writetap/results/test/credentials.json',
            'spec_new_c7ae225/archive/test/backup.md']
-ignored += ['sim/sxm_prune/results/test/raw.log', 'sim/sxm_prune/tmp/a.o',
-            'sim/sxm_prune/results/20261111_ppa/synthesized.dcp',
-            'sim/sxm_prune/results/20261111_ppa/synthesized.v']
 allowed = ['spec_new_c7ae225/sxm设计与参数化方案.md',
            'spec_new_c7ae225/SXM三角主设计回归测试清单.md',
            'sim/sxm_writetap/results/test/synth_utilization.rpt',
            'sim/sxm_writetap/results/test/vivado.log', 'sim/vectors/test.hex']
-allowed += ['sim/sxm_prune/cases/example/input.hex',
-            'sim/sxm_prune/results/20261111_ppa/summary.json']
 for path, expected in [(p, True) for p in ignored] + [(p, False) for p in allowed]:
     proc = subprocess.run(['git', '-c', f'safe.directory={ROOT.as_posix()}', '-C', str(ROOT),
                            'check-ignore', '--no-index', '-q', '--', path])

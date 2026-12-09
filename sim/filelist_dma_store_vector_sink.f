@@ -1,3 +1,4 @@
+rtl/core/lpu_pkg.sv
 rtl/core/lpu_native_config_pkg.sv
 sim/tb/srf/lpu_srf_runtime_checker.sv
 sim/tb/srf/lpu_srf_superlane_col_dir_bind.sv

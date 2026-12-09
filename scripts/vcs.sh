@@ -37,13 +37,16 @@ done < "$repo_dir/sim/filelist.f"
 vcs_test() {
   local top=$1
   local name=$2
-  local -a mxm_test_sources=()
+  local -a unit_test_sources=()
   case "$top" in
+    sxm_mem_buffered_tb|sxm_mem_buffered_mem_tb)
+      unit_test_sources+=("$repo_dir/sim/tb/$top.sv")
+      ;;
     lpu_mxm_fault_tb|lpu_mxm_weight_stream_tb|lpu_mxm_vector_overlap_tb|lpu_mxm_acc_bank_replay_tb)
       while IFS= read -r unit; do
-        [[ -z "$unit" ]] || mxm_test_sources+=("$repo_dir/$unit")
+        [[ -z "$unit" ]] || unit_test_sources+=("$repo_dir/$unit")
       done < "$repo_dir/sim/filelist_mxm_unit_only.f"
-      mxm_test_sources+=("$repo_dir/sim/tb/$top.sv")
+      unit_test_sources+=("$repo_dir/sim/tb/$top.sv")
       ;;
   esac
   local test_dir="$vcs_build_dir/$name"
@@ -53,7 +56,7 @@ vcs_test() {
     cd "$test_dir"
     vcs_compile -full64 -sverilog -timescale=1ns/1ps \
       -LDFLAGS -Wl,--no-as-needed \
-      -top "$top" "${source_files[@]}" "${mxm_test_sources[@]}" \
+      -top "$top" "${source_files[@]}" "${unit_test_sources[@]}" \
       -o "$test_dir/simv" -Mdir="$test_dir/csrc"
     "$test_dir/simv"
   )
@@ -64,8 +67,8 @@ vcs_test() {
 vcs_test lpu_smoke_tb smoke
 vcs_test lpu_arch_tb arch
 vcs_test lpu_mem_stream_tb mem_stream
-vcs_test lpu_sxm_transpose_tb sxm_transpose
-vcs_test lpu_sxm_wavefront_tb sxm_wavefront
+vcs_test sxm_mem_buffered_tb sxm_mem_buffered
+vcs_test sxm_mem_buffered_mem_tb sxm_mem_buffered_mem
 vcs_test lpu_vxm_control_tb vxm_control
 vcs_test lpu_vxm_icu_map_tb vxm_icu_map
 vcs_test lpu_vxm_alu_tb vxm_alu

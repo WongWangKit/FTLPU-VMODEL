@@ -73,7 +73,7 @@ module lpu_miu_csr import lpu_miu_cfg_pkg::*; #(
     if(!rst_ni)begin
       have_a<=0;have_w<=0;bvalid<=0;rvalid<=0;bresp<=0;rresp<=0;rdata<=0;
       inspect<=0;irq_mask<=0;irq_pending<=0;
-      base<=0;head<=0;tail<=0;cq<=0;errors<=0;lg<=0;mode<=STEADY;override_mask<=0;
+      base<=0;head<=0;tail<=0;cq<=0;errors<=0;lg<=0;mode<=ARM ? STEADY : AUTO_MODE;override_mask<=0;
       custom_d<=M'((1<<md0(M))-1);custom_i<=~M'((1<<md0(M))-1);striped<=0;stripe_size<=0;
       stage_d<=M'((1<<md0(M))-1);stage_i<=~M'((1<<md0(M))-1);
       hi<=(M-md0(M))*2048;lo<=(M-md0(M))*512;events<=0;foreach(pmu[p])begin pmu[p]<=0;wpmu[p]<=0;end

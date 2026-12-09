@@ -216,9 +216,9 @@ module lpu_mem_macro_scheduler #(
 	// Validate the restored native MEM instruction and its address field before admission.
 	always_comb begin
 		native_instruction_illegal_w = (context_instruction_i[29:28] != 2'd0) || (context_instruction_i[14:9] != 0) ||
-			!((context_instruction_i[2:0] == 3'd0) || (context_instruction_i[2:0] == 3'd1) ||
-			(context_instruction_i[2:0] == 3'd5) || (context_instruction_i[2:0] == 3'd6)) ||
-			(context_instruction_i[31] && (context_instruction_i[2:0] != 3'd1)) ||
+			!((context_instruction_i[2:0] == lpu_pkg::MEM_READ) || (context_instruction_i[2:0] == lpu_pkg::MEM_WRITE) ||
+			(context_instruction_i[2:0] == lpu_pkg::MEM_DIAGONAL_READ) || (context_instruction_i[2:0] == lpu_pkg::MEM_DIAGONAL_WRITE)) ||
+			(context_instruction_i[31] && (context_instruction_i[2:0] != lpu_pkg::MEM_WRITE)) ||
 			(context_instruction_i[27:15] != context_address_i);
 	end
 

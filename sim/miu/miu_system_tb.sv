@@ -48,48 +48,32 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
   end
   ddr4_dual_channel #(.M(M)) dram(.clk,.rst_n(rst),.req(tx),.rsp(rx),.inject_unknown(inj),
     .poison,.poison_b,.poison_addr,.rbytes(rb),.wbytes(wb));
-  lpu_top #(.T(T),.PRODUCT_PROFILE(1),.MIU_MODE(1),.ENABLE_PEER(1),.TRANSPORT_WAVE(1),.MIU_AXI_PORTS(M),.ENABLE_SOC_ARM_CTRL(ARM)) dut(
+  bit lut_cfg,lut_wr;
+  bit lut_zero_entry,lut_program;
+  logic [2*T*32-1:0] sx_e,sx_w;
+  logic [2*T*2048-1:0] sx_ed,sx_wd;
+  always_comb begin
+    sx_e='0;sx_w='0;sx_ed='0;sx_wd='0;
+    if(testname inside {"FU_LOCAL","FU_LUT_COLLISION"})for(int t=0;t<T;t++)for(int p=0;p<2;p++)begin
+      sx_e[32*t+4+p]=1;sx_w[32*t+2+p]=1;
+      for(int b=0;b<8;b++)sx_ed[2048*t+64*(4+p)+8*b+:8]=8'(17*t+3*b+71*p);
+      sx_wd[2048*t+64*(2+p)+:64]=64'(321+13*t+p);
+    end
+  end
+  lpu_top #(.T(T),.PRODUCT_PROFILE(1),.ENABLE_PEER(1),.MIU_AXI_PORTS(M),.ENABLE_SOC_ARM_CTRL(ARM)) dut(
+    .lut_config_valid_i(lut_cfg),.lut_config_bank_i(2'd1),.lut_config_input_min_i(16'h3800),
+    .lut_config_segment_width_i(16'h3c00),.lut_write_valid_i(lut_wr),.lut_write_bank_i(2'd1),
+    .lut_write_address_i(lut_zero_entry?6'd0:6'd17),.lut_write_k_i(lut_zero_entry?16'h0:16'h4123),.lut_write_b_i(lut_zero_entry?16'h4000:16'h3456),.lut_write_log_i('0),
     .clk_i(clk),.rst_ni(rst),.miu_ctrl_i(ctl),.miu_ctrl_o(cr),.miu_axi_i(rx),.miu_axi_o(tx),
     .miu_bank_lease_i(banks),.miu_sr_lease_i(streams),.miu_isolated_o(iso),.miu_events_o(ev),
-    .miu_icmd_o(cmd),.miu_iwrite_o(iv),.miu_ifail_o(ifail),.miu_imeta_o(meta),.miu_icmd_ready_i('1),
-    .miu_icmd_error_i('0),.miu_iwrite_ready_i('0),.miu_iwrite_error_i('0),
+    .miu_icmd_o(cmd),.miu_iwrite_o(iv),.miu_ifail_o(ifail),.miu_imeta_o(meta),
     .miu_iaddr_o(ia),.miu_icount_o(count),.miu_iwords_o(words),
     .miu_p_req_o(treq),.miu_p_addr_o(taddr),.miu_p_ready_i(!tcm_valid),.miu_p_rvalid_i(tcm_valid),
     .miu_p_rsp_i(trsp),.miu_p_rready_o(take),.peer_link_drained_i(!peer_txv&&!peer_rxr),
     .peer_rx_valid_i(NODE<0?(peer_test&&received<3):link_v),.peer_rx_ready_o(peer_rxr),.peer_rx_credit_o(peer_credit),
     .peer_rx_data_i(peer_in),.peer_tx_ready_i(NODE<0?cycle%5!=0:link_r),.peer_tx_valid_o(peer_txv),.peer_tx_data_o(peer_out),
-    .program_reset_i(0),.program_cancel_valid_i(0),.program_command_write_valid_i(0),
-    .program_load_start_valid_i(0),.program_start_request_i(0),.program_dependencies_ready_i(1),
-    .dma_desc_valid_i(0),.dma_store_i(0),.dma_hem_i(0),.dma_bank_i(0),.dma_bg_load_i(0),
-    .dma_bg_cancel_i(0),.dma_bg_retire_i(0),.dma_page_last_i(0),.dma_result_ready_i(1),
-    .dma_bg_epoch_i(0),.dma_bg_command_i('0),.dma_start_needs_page_i(0),
-    .qctl_load_mode_i(0),.qctl_load_valid_i(0),.qctl_partition_valid_i(0),.qctl_event_valid_i(0),
-    .qctl_sync_valid_i('0),.qctl_notify_ready_i('1),.qctl_receipt_ready_i(1),.qctl_mem_packet_retired_i('0),
-    .mem_east_edge_valid_i(operands),.mem_west_edge_valid_i('0),.mem_east_edge_data_i('0),.mem_west_edge_data_i('0),
-    .dma_addr_i('0),.dma_bg_bank_mask_i('0),.dma_bg_retire_epoch_i('0),
-    .dma_bg_retire_page_i('0),.dma_bg_retire_slot_i('0),.dma_count_i('0),
-    .dma_index_addr_i('0),.dma_indexed_i('0),.dma_lane_i('0),
-    .dma_page_event_tag_i('0),.dma_page_generation_i('0),.dma_page_mask_i('0),
-    .dma_row_i('0),.dma_row_limit_i('0),.dma_start_generation_i('0),
-    .dma_start_page_i('0),.dma_start_slot_i('0),.dma_stride_i('0),
-    .dma_tag_i('0),.expert_bank_xor_i('0),.expert_clear_i('0),
-    .expert_count_i('0),.expert_done_ready_i('0),.expert_id_i('0),
-    .expert_segment_count_i('0),.expert_stream_mask_i('0),.expert_valid_i('0),
-    .expert_word_i('0),.expert_word_valid_i('0),.m_axi_bid_i('0),
-    .m_axi_bresp_i('0),.m_axi_rdata_i('0),.m_axi_rid_i('0),
-    .m_axi_rlast_i('0),.m_axi_rresp_i('0),.peer_bank_i('0),
-    .peer_cmd_valid_i('0),.peer_hem_i('0),.peer_lane_i('0),
-    .peer_program_rx_arm_i('0),.peer_result_ready_i('0),.peer_row_i('0),
-    .peer_send_i('0),.peer_sr_i('0),.program_command_write_address_i('0),
-    .program_command_write_byte_count_i('0),.program_command_write_encoding_mode_i('0),.program_command_write_expected_word_count_i('0),
-    .program_command_write_format_i('0),.program_command_write_global_queue_id_i('0),.program_command_write_image_first_i('0),
-    .program_command_write_image_last_i('0),.program_command_write_imem_base_address_i('0),.program_command_write_jump_address_i('0),
-    .program_command_write_opcode_i('0),.program_command_write_source_address_i('0),.program_command_write_target_kind_i('0),
-    .program_load_start_command_count_i('0),.qctl_event_generation_i('0),.qctl_event_mask_i('0),
-    .qctl_event_phase_i('0),.qctl_event_tag_i('0),.qctl_load_address_i('0),
-    .qctl_load_data_i('0),.qctl_partition_base_i('0),.qctl_partition_count_i('0),
-    .qctl_partition_generation_i('0),.qctl_partition_queue_i('0),
-    .m_axi_awready_i(0),.m_axi_arready_i(0),.m_axi_wready_i(0),.m_axi_rvalid_i(0),.m_axi_bvalid_i(0));
+    .qctl_sync_valid_i('0),.qctl_notify_ready_i('1),.qctl_mem_packet_retired_i('0),
+    .mem_east_edge_valid_i(operands|sx_e),.mem_west_edge_valid_i(sx_w),.mem_east_edge_data_i(sx_ed),.mem_west_edge_data_i(sx_wd));
   // Observe the instruction that actually enters the bank / the native parameter-load queue.
   localparam int NCX=96,INTERVAL=48,BK=2*F-1,RBITS=$clog2(lpu_pkg::bank_rows_for_tiles(T));
   int launches[NI],flip_count[NI],flip_at[NI],image_bytes[NI];bit overlap[NI];
@@ -115,11 +99,13 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
       `undef XT
     end
     assign slotfault[c][1]=shadow_bad;
-    wire sw=cmd[c]&&meta[c].opcode==ARM_SLOT_SWAP&&dut.icr[c]&&!dut.ice[c];
+    wire observed_target=c%2 ? meta[c].kind==12 && meta[c].queue_id==0 :
+                               meta[c].kind==0 && meta[c].queue_id==BK;
+    wire sw=observed_target&&cmd[c]&&meta[c].opcode==ARM_SLOT_SWAP&&dut.icr[c]&&!dut.ice[c];
     always @(posedge clk)if(rst&&testname!="W3_PREFILL")begin
       if(flip!==sw)$fatal(1,"swap acknowledgement without physical flip ch=%0d",c);
       if(iv[c]&&dut.iwr[c]&&meta[c].slot&&live)overlap[c]=1;
-      if(cmd[c]&&meta[c].opcode==ARM_SLOT_SWAP&&meta[c].slot&&tail_ok&&
+      if(observed_target&&cmd[c]&&meta[c].opcode==ARM_SLOT_SWAP&&meta[c].slot&&tail_ok&&
          !meta[c].dep_id[7]&&!flip)$fatal(1,"avoidable slot bubble ch=%0d",c);
       if(flip)begin
         if(!issue)$fatal(1,"cycle-zero instruction missing on slot edge ch=%0d",c);
@@ -519,6 +505,148 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
     if(cycle!=start_edge)$fatal(1,"host missed scheduled event %d",event_n);
     mmio('h4000,1<<event_n);
   endtask
+  // Product rings, real DDR bursts and local iMEMs. No force or internal command injection.
+  int vx_dispatch,vx_exec,vx_writes,tr_count[T][2],rot_count[T][2];
+  wire [T-1:0][7:0] lut_seen;
+  bit lut_overlap;int lut_reads;
+  for(genvar t=0;t<T;t++)for(genvar b=0;b<8;b++)begin
+    `define LUT dut.gen_vxm_execution.u_vxm_subsystem.u_execution.gen_lut_tile[t].u_tile_lut.g_function[1].g_lane_sram[b].u_sram
+    assign lut_seen[t][b]=`LUT.configured_o && `LUT.input_min_o==16'h3800 &&
+      `LUT.coefficient_memory[17]==32'h4123_3456;
+    `undef LUT
+  end
+  always @(posedge clk)if(rst && (testname inside {"FU_LOCAL","FU_LUT_COLLISION"}))begin
+    `define VX dut.gen_vxm_execution.u_vxm_subsystem
+    `define SX dut.gen_hemisphere[0].u_half
+    if(`VX.u_execution.gen_tile[0].u_tile.lut_lane_protocol_fault)lut_overlap=1;
+    if(|`VX.u_execution.tile_lut_request_valid)lut_reads++;
+    if(|`VX.dispatch_valid)begin
+      if(`VX.dispatch_valid!==8'hff||`VX.schedule_cycle_i!=12)$fatal(1,"eight-queue dispatch");
+      vx_dispatch++;
+    end
+    if(`VX.execute_valid&&`VX.execute_ready)vx_exec++;
+    for(int t=0;t<T;t++)for(int b=6;b<=15;b++)if((b inside {6,7,14,15})&&`VX.east_to_mem_valid_o[(T+t)*32+b])begin
+      if(`VX.east_to_mem_data_o[((T+t)*32+b)*64+:64] !== (b%2?{8{(lut_program?(b==7?8'h38:8'h0):8'h3c)}}:64'b0))
+        $fatal(1,"VXM FP16 result tile=%d SR=%d actual=%h LUT_program=%b",t,b,`VX.east_to_mem_data_o[((T+t)*32+b)*64+:64],lut_program);
+      vx_writes++;
+    end
+    for(int t=0;t<T;t++)for(int p=0;p<2;p++)begin
+      if(`SX.sxm_west_valid[32*t+8+p])begin
+        if(`SX.sxm_west_data[(32*t+8+p)*64+:64]!=={8{8'(17*t+3*(tr_count[t][p]%8)+71*p)}})
+          $fatal(1,"SXM transpose tile=%d row=%d",t,tr_count[t][p]);
+        tr_count[t][p]++;
+      end
+      if(`SX.sxm_east_valid[32*t+14+p])begin
+        if(`SX.sxm_east_data[(32*t+14+p)*64+:64]!==64'(321+13*((t+1)%T)+p))$fatal(1,"rotate tile=%d",t);
+        rot_count[t][p]++;
+      end
+    end
+    if(dut.vxm_fault_o || |dut.sxm_fault_o || |dut.half_frontend_fault)begin
+      if(testname=="FU_LUT_COLLISION" && lut_program && lut_overlap && dut.vxm_fault_o)begin
+        $display("PASS scope=DMA_boundary case=FU_LUT_COLLISION M=%0d T=%0d same_lane_bank_lookup=2 rejected=1",M,T);$finish;
+      end else $fatal(1,"local FU fault queue=%h bundle=%b ctrl=%b exec=%b tile=%h lut=%h overlap=%b reads=%d",
+        `VX.queue_fault,`VX.bundle_fault_q,`VX.controller_fault,`VX.execution_fault,`VX.u_execution.tile_fault,
+        `VX.u_execution.tile_lut_fault,lut_overlap,lut_reads);
+    end
+    `undef VX
+    `undef SX
+  end
+  task automatic local_image(int kind,q,input logic [95:0] first_word,second_word);
+    int src;i_desc_t d;src='h190000+256*pf_pos;
+    for(int j=0;j<12;j++)begin dram.put(src+j,first_word[j*8+:8]);dram.put(src+12+j,second_word[j*8+:8]);end
+    d='0;d.kind=4'(kind);d.queue_id=8'(q);d.base=3;d.words=2;d.bytes=24;d.addr=src;
+    for(int k=0;k<3;k++)begin d.opcode=8'(k);ientry(d);end
+  endtask
+  task automatic local_fus();
+    logic [95:0] w;logic [53:0] bundle;
+    d_desc_t data_desc;
+    @(negedge clk);lut_cfg=1;@(negedge clk);lut_cfg=0;lut_wr=1;@(negedge clk);lut_wr=0;
+    // Program RECIP[0] once with slope 0, intercept 0.5 (UQ1.15).
+    lut_zero_entry=1;lut_wr=1;@(negedge clk);lut_wr=0;lut_zero_entry=0;
+    config_ring(1,0);mmio(ring_addr(1,0)+8,6);
+    w=0;w[3+:32]=2;w[37+:6]=4;w[43+:6]=40;w[49]=1;w[52+:2]=1;w[56+:11]=1;w[67+:8]=7;
+    local_image(5,0,96'h17,w);
+    w=0;w[3+:32]=2;w[37+:12]={6'd14,6'd34};w[49]=1;w[50+:2]=2'(T-1);w[52+:2]=1;w[56+:11]=2;
+    local_image(6,0,96'h17,w);
+    arm_kernel(5,0,0,-1);
+    for(int q=0;q<8;q++)begin bundle=0;bundle[6:4]=q==0?6:0;bundle[9:7]=q==0?6:1;
+      bundle[12:11]=1;bundle[18:17]=2;bundle[50:19]=3;bundle[13]=q==7;
+      local_image(4,q,96'd49,{8'b0,32'h3f800000,bundle,2'b0});end
+    arm_kernel(4,0,0,-1);mmio(ring_addr(1,0)+16,pf_pos);cq(1,0,pf_pos);
+    repeat(130)@(negedge clk);
+    if(vx_dispatch!=1||vx_exec!=3||vx_writes!=12*T||lut_seen!=='1||dut.program_running_o)
+      $fatal(1,"local VXM dispatch=%d executes=%d writes=%d LUT=%h",vx_dispatch,vx_exec,vx_writes,lut_seen);
+    foreach(tr_count[t,p])if(tr_count[t][p]!=16||rot_count[t][p]!=3)$fatal(1,"local SXM output counts");
+    // Reload all eight iMEMs, without a second configuration or LUT write.
+    // Q7 computes RECIP(1.0) using the deliberately non-mathematical entry.
+    lut_program=1;
+    if(testname=="FU_LOCAL")begin
+      // Mirrored physical chains share one function read per lane. Feed chain
+      // 0 normal FP16 1.0, chain 1 +Inf (direct reciprocal +0, no SRAM read).
+      config_ring(0,0);
+      for(int k=0;k<4;k++)begin
+        int a;a='h370000+512*k;
+        for(int b=0;b<V;b++)dram.put(a+b,k==1?8'h3c:k==3?8'h7c:8'h00);
+        data_desc='0;data_desc.opcode=DIRECT_LOAD;data_desc.count=1;data_desc.addr=a;
+        data_desc.stride=V;data_desc.row=4;data_desc.row_step=1;data_desc.bank=7'(k);data_desc.stream=32-waves(M);
+        put_desc(0,k,data_desc);
+      end
+      mmio(ring_addr(0,0)+16,4);cq(0,0,4);
+      for(int k=0;k<4;k++)begin
+        warm_kernel(0,k,0,(4<<15)|(1<<8)|((k<2?k:k+14)<<3),0,16000);
+        arm_kernel(0,k,0,-1);
+      end
+      mmio(ring_addr(1,0)+16,pf_pos);cq(1,0,pf_pos);repeat(32)@(negedge clk);
+      // The physical head mapping is stage=2*block, stream=4*block.
+      // Check the actual west input to the VXM before relying on the data.
+      for(int t=0;t<T;t++)for(int k=0;k<4;k++)begin
+        int sr;logic [63:0] expected;sr=k<2?k:k+14;expected={8{(k==1?8'h3c:k==3?8'h7c:8'h00)}};
+        if(dut.mem_to_vxm_west_valid[t*32+sr]!==1'b1 ||
+           dut.mem_to_vxm_west_data[(t*32+sr)*64+:64]!==expected)
+          $fatal(1,"VXM MEM input tile=%d W%0d valid=%b data=%h expected=%h",t,sr,
+            dut.mem_to_vxm_west_valid[t*32+sr],dut.mem_to_vxm_west_data[(t*32+sr)*64+:64],expected);
+      end
+    end
+    for(int q=0;q<8;q++)begin bundle=0;bundle[3:0]=q==7?7:0;
+      bundle[6:4]=q==0?(testname=="FU_LOCAL"?4:6):0;bundle[9:7]=q==0?6:1;
+      bundle[12:11]=1;bundle[18:17]=2;bundle[50:19]=1;bundle[13]=q==7;
+      local_image(4,q,96'd49,{8'b0,32'h3f800000,bundle,2'b0});end
+    arm_kernel(4,0,0,-1);mmio(ring_addr(1,0)+16,pf_pos);cq(1,0,pf_pos);
+    repeat(160)@(negedge clk);
+    if(vx_dispatch!=2||vx_exec!=4||vx_writes!=16*T||lut_reads==0||lut_overlap||lut_seen!=='1||dut.gen_vxm_execution.vrun || testname!="FU_LOCAL")
+      $fatal(1,"second LUT dispatch=%d executes=%d writes=%d reads=%d busy=%d overlap=%d",vx_dispatch,vx_exec,vx_writes,lut_reads,dut.gen_vxm_execution.vrun,lut_overlap);
+    $display("PASS scope=DMA_boundary case=FU_LOCAL M=%0d T=%0d rings=%0d VXM_FP16=%0d retained_RECIP=0.5 LUT=%h",M,T,pf_pos,vx_writes,lut_seen);
+  endtask
+  // Real ring-loaded diagonal MEM -> SR -> rotate -> diagonal MEM -> DDR.
+  task automatic local_diagonal();
+    localparam int SRC='h210000,DST='h220000,OUT='h230000;
+    d_desc_t d;logic [95:0] w;
+    config_ring(1,0);mmio(ring_addr(1,0)+8,6);config_ring(0,0);
+    for(int r=0;r<T;r++)for(int t=0;t<T;t++)for(int b=0;b<8;b++)begin
+      dram.put(SRC+r*V+t*8+b,8'(3+37*r+9*t+b));dram.put(DST+r*V+t*8+b,8'hca);
+    end
+    d='0;d.opcode=DIRECT_LOAD;d.count=T;d.stride=V;d.row=4;d.row_step=1;d.stream=32-waves(M);d.addr=SRC;
+    put_desc(0,0,d);d.bank=1;d.addr=DST;put_desc(0,1,d);
+    mmio(ring_addr(0,0)+16,2);cq(0,0,2);
+    warm_kernel(0,0,0,(4<<15)|(4<<3)|5,0,2048);arm_kernel(0,0,0,-1);
+    mmio(ring_addr(1,0)+16,pf_pos);cq(1,0,pf_pos);repeat(32)@(negedge clk);
+    w=0;w[3+:32]=2;w[37+:12]={6'd53,6'd4};w[50+:2]=2'(T-1);
+    w[52+:2]=1;w[56+:11]=1023;
+    local_image(6,0,96'h17,w);arm_kernel(6,0,0,-1);
+    mmio(ring_addr(1,0)+16,pf_pos);cq(1,0,pf_pos);repeat(32)@(negedge clk);
+    warm_kernel(0,1,0,(4<<15)|(1<<8)|(21<<3)|6,0,1);arm_kernel(0,1,0,-1);
+    mmio(ring_addr(1,0)+16,pf_pos);cq(1,0,pf_pos);repeat(32)@(negedge clk);
+    d.opcode=DIRECT_STORE;d.addr=OUT;put_desc(0,2,d);
+    dram.put(OUT-1,13);dram.put(OUT+V*T,74);mmio(ring_addr(0,0)+16,3);cq(0,0,3);
+    for(int r=0;r<T;r++)for(int t=0;t<T;t++)for(int b=0;b<8;b++)begin
+      int src;byte unsigned expected;src=(t+1)%T;expected=(r==t)?8'(3+37*src+9*src+b):8'hca;
+      if(dram.getb(OUT+r*V+t*8+b)!==expected)
+        $fatal(1,"diagonal row=%0d tile=%0d byte=%0d actual=%h expected=%h",r,t,b,dram.getb(OUT+r*V+t*8+b),expected);
+    end
+    if(dram.getb(OUT-1)!==13||dram.getb(OUT+V*T)!==74||(|dut.sxm_fault_o)||(|dut.half_frontend_fault))
+      $fatal(1,"diagonal page guards or frontend fault");
+    $display("PASS scope=DMA_boundary case=FU_DIAG M=%0d T=%0d bytes=%0d guards=2",M,T,T*V);
+  endtask
   task automatic prefill();
     d_desc_t d;int n,first,last,base,first_out;longint unsigned r0,w0;
     config_ring(0,0);config_ring(0,1);config_ring(1,0);mmio(ring_addr(1,0)+8,6);
@@ -661,7 +789,7 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
     logic [31:0] cap;bit use_i,use_d,indexed,pure_read,w5;
     if(!$value$plusargs("CASE=%s",testname))testname="W1";
     if(HOL_VARIANT>=0)testname=HOL_VARIANT==1?"W5":"W5_REF";
-    if(!(testname inside {"W1","W2","W3","W3_PREFILL","W4_INDEX","W5","W5_REF","P_PLANE","DATA_ERR","D_ORDER","I_RECOVERY","QCTL","P_PAIR","W4","W4_PAR"}))$fatal(1,"unknown case %s",testname);
+    if(!(testname inside {"FU_LUT_COLLISION","FU_DIAG","FU_LOCAL","W1","W2","W3","W3_PREFILL","W4_INDEX","W5","W5_REF","P_PLANE","DATA_ERR","D_ORDER","I_RECOVERY","QCTL","P_PAIR","W4","W4_PAR"}))$fatal(1,"unknown case %s",testname);
     peer_test=testname=="P_PLANE";
     w5=testname inside {"W5","W5_REF"};use_i=testname inside {"W1","W3"}||w5;use_d=testname!="W1";indexed=testname=="W4_INDEX";
     pure_read=testname=="W2";nvec=indexed?512/V:w5?384:256;goal_vec=nvec;
@@ -670,6 +798,9 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
     read_csr(0,cap);if(cap!=={2'b0,ARM,1'b1,4'd2,4'(waves(M)),4'(NI),4'(M),4'(M-md0(M)),4'(md0(M)),4'(M)})
       $fatal(1,"capability %h",cap);
     if(NODE>=0)begin pair_node();wait(1'b0);end
+    read_csr(4,cap);if(cap!==32'(ARM?STEADY:AUTO_MODE))$fatal(1,"product reset MODE=%h",cap);
+    if(testname=="FU_DIAG")begin local_diagonal();$finish;end
+    if(testname inside {"FU_LOCAL","FU_LUT_COLLISION"})begin local_fus();$finish;end
     if(testname=="W3_PREFILL")begin prefill();$finish;end
     if(testname=="W4")begin test_weight();$finish;end
     if(testname=="W4_PAR")begin parallel_weights();$finish;end

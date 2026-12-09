@@ -93,12 +93,14 @@ lpu_top
     |   |   |
     |   |   +-- datapath                  (placeholder)
     |   |
-    |   +-- lpu_sxm_native_subsystem      (one per Hemisphere)
-    |   |   |
-    |   |   +-- instruction / ICU
-    |   |   |   +-- lpu_sxm_native_issue_calendar x2
-    |   |   |
-    |   |   +-- datapath                  (placeholder)
+    |   +-- lpu_sxm_subsystem             (one per enabled Hemisphere)
+    |   |   +-- lpu_sxm_local_imem_frontend x2 (T: LocalTranspose; P: Rotate)
+    |   |   |   +-- lpu_sxm_local_imem -> lpu_sram (96-bit, two-cycle read)
+    |   |   |   +-- lpu_sxm_imem_fetch
+    |   |   |   +-- lpu_sxm_macro_frontend
+    |   |   |       +-- word FIFO -> lpu_sxm_macro_decoder -> context FIFO
+    |   |   |       +-- lpu_sxm_macro_scheduler + lpu_program_prime_window
+    |   |   +-- lpu_sxm_fifo_execution    (single transpose array / cyclic rotate)
     |   |
     |   +-- lpu_mxm_subsystem x2          (two per Hemisphere)
     |       |

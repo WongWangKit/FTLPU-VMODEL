@@ -1,4 +1,4 @@
-package lpu_program_load_pkg;
+package lpu_icu_program_load_pkg;
 	parameter integer PROGRAM_DDR_ADDRESS_WIDTH = 64;
 	parameter integer PROGRAM_BYTE_COUNT_WIDTH = 32;
 	parameter integer PROGRAM_HEMISPHERE_WIDTH = 1;

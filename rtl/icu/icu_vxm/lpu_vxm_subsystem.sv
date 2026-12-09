@@ -6,6 +6,8 @@ module lpu_vxm_subsystem #(
 	input logic clk_i,
 	input logic rst_ni,
 	input logic program_reset_i,
+	input tri0 frontend_clear_i,
+	input tri0 [7:0] clear_queue_i,
 	input logic run_i,
 	input logic [31:0] schedule_cycle_i,
 
@@ -75,7 +77,7 @@ module lpu_vxm_subsystem #(
 	logic controller_busy, controller_done, controller_fault;
 	logic execution_idle, execution_fault, completed_q;
 
-	assign local_rst_n = rst_ni && !program_reset_i;
+	assign local_rst_n = rst_ni && !program_reset_i && !frontend_clear_i;
 	assign queue_index = program_destination_i[7:0];
 	assign route_legal = program_destination_i[11:8] == PROGRAM_TARGET_VXM && queue_index < 8;
 	// Central routing is canonicalized by the Distributor; Hemisphere does not
@@ -98,7 +100,7 @@ module lpu_vxm_subsystem #(
 			.IMEM_DEPTH(IMEM_DEPTH)
 		) u_frontend (
 			.clk_i,
-			.rst_ni(local_rst_n),
+			.rst_ni(local_rst_n && !clear_queue_i[queue]),
 			.load_valid_i(program_valid_i && program_ready_o && route_legal &&
 				queue_index == queue && program_control_i == PROGRAM_LOAD_WRITE),
 			.load_ready_o(load_ready[queue]),
@@ -202,7 +204,7 @@ module lpu_vxm_subsystem #(
 	assign busy_o=controller_busy || !execution_idle || (|config_valid);
     lpu_vxm_slice #(.TILES(TILES)) u_execution (
 		.clk_i,
-		.rst_ni(local_rst_n),
+		.rst_ni(rst_ni && !program_reset_i),
 		.run_i(run_i && !fault_o),
 
         .local_issue_valid_i({8{config_load && config_ready}} & config_active),

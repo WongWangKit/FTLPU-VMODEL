@@ -6,10 +6,10 @@ module sxm_fifo_contract_tb #(parameter T=4,localparam W=8*T, B=$clog2(T), SB=B<
  wire issue,ready,idle,ff;wire [15:0] op;
  logic rw=0,rprime=0,execute_rot_image=0;
  wire ri,rr,ri_idle,rf;wire [15:0] ro;
- lpu_sxm_fifo_frontend #(.T(T),.ROT(1),.DEPTH(8),.CTX(4)) rotate_front(
-   .clk,.rst_n,.wr(rw),.prime(rprime),.last,.addr,.strb(4'h7),.data,.run,.cycle,
+ lpu_sxm_local_imem_frontend #(.T(T),.ROT(1),.DEPTH(8)) rotate_front(
+   .clk,.rst_n,.program_reset_i(1'b0),.wr(rw),.prime(rprime),.last,.addr,.strb(4'h7),.data,.run,.cycle,
    .issue(ri),.ready(rr),.idle(ri_idle),.op(ro),.fault(rf));
- lpu_sxm_fifo_frontend #(.T(T),.DEPTH(8),.CTX(4)) front(.clk,.rst_n,.wr,.prime,.last,.addr,.strb(4'h7),
+ lpu_sxm_local_imem_frontend #(.T(T),.DEPTH(8)) front(.clk,.rst_n,.program_reset_i(1'b0),.wr,.prime,.last,.addr,.strb(4'h7),
    .data,.run,.cycle,.issue,.ready,.idle,.op,.fault(ff));
  logic [T*32-1:0] ev,wv;logic [T*2048-1:0] ed,wd;wire [T*32-1:0] eo,wo;
  wire [T*2048-1:0] de,dw;wire busy,fail,clash;
@@ -27,11 +27,16 @@ module sxm_fifo_contract_tb #(parameter T=4,localparam W=8*T, B=$clog2(T), SB=B<
  task automatic image_load(bit loc,int selector);
    logic [95:0] payload;
    // No dictionary, issue at 2, one compact 1D descriptor, count=2.
-   int z;payload='0;payload[3+:32]=2;payload[37+:2]=1;
-   payload[39+:6]=4;payload[45+:6]=40;
-   if(loc)begin payload[51]=1;z=52+SB;end else begin payload[51+:4]=selector;z=55;end
+   int z;payload='0;payload[3+:32]=2;payload[37+:6]=4;payload[43+:6]=40;payload[49]=1;
+   payload[50+SB+:2]=1;z=54+SB;
+   if(!loc)begin
+     // Preserve the actual retired full-transpose selector bytes as negative
+     // fixtures; do not translate them to a different invalid v1 operation.
+     payload='0;payload[3+:32]=2;payload[37+:2]=1;
+     payload[39+:6]=4;payload[45+:6]=40;payload[51+:4]=4'(selector);z=55;
+   end
    payload[z+:11]=1;payload[z+11+:8]=loc?7:W-1;
-   wr=1;addr=6;last=0;data=96'h17|(96'(loc)<<28);@(negedge clk);
+   wr=1;addr=6;last=0;data=96'h17;@(negedge clk);
    addr=7;last=1;data=payload;@(negedge clk);wr=0;prime=1;
    @(negedge clk);prime=0;repeat(32)@(negedge clk);
  endtask
@@ -40,9 +45,9 @@ module sxm_fifo_contract_tb #(parameter T=4,localparam W=8*T, B=$clog2(T), SB=B<
    reset_dut();image_load(loc,13);if(!ready||ff)$fatal(1,"Macro96 PRIME");
    execute_rot_image=loc;
    if(loc)begin
-     rw=1;addr=0;last=0;data=96'h10000017;@(negedge clk);
-     addr=1;last=1;data=0;data[3+:32]=2;data[37+:2]=1;data[39+:12]={6'd14,6'd34};data[51]=1;data[52+:B]=B'(T-1);
-     data[52+SB+:11]=2;@(negedge clk);rw=0;rprime=1;@(negedge clk);rprime=0;repeat(32)@(negedge clk);
+     rw=1;addr=0;last=0;data=96'h17;@(negedge clk);
+     addr=1;last=1;data=0;data[3+:32]=2;data[50+SB+:2]=1;data[37+:12]={6'd14,6'd34};data[49]=1;data[50+:B]=B'(T-1);
+     data[54+SB+:11]=2;@(negedge clk);rw=0;rprime=1;@(negedge clk);rprime=0;repeat(32)@(negedge clk);
      if(!rr||rf)$fatal(1,"rotate macro PRIME");
    end
    width_=loc?8:W;nr=0;nt=0;first=-1;

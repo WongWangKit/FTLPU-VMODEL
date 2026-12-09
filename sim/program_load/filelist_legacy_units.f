@@ -1,0 +1,23 @@
+// Test-only supplement to rtl/filelist_product.f; no retired product top.
+rtl/dma_native/lpu_dma_weight_schedule_port.sv
+rtl/dma_native/lpu_dma_return_order.sv
+rtl/dma_native/lpu_dma_shared_axi.sv
+rtl/program_load/lpu_program_epoch_control.sv
+rtl/program_load/lpu_program_axi_read.sv
+rtl/program_load/lpu_program_loader.sv
+rtl/icu/icu_program_load/lpu_instruction_dma.sv
+rtl/program_load/lpu_program_load_elastic_stage.sv
+rtl/program_load/lpu_program_load_distributor.sv
+rtl/icu/icu_program_load/lpu_program_load_config_fifo.sv
+rtl/icu/icu_program_load/lpu_program_load_word_fifo.sv
+rtl/icu/icu_program_load/lpu_program_load_reassembler.sv
+rtl/icu/icu_program_load/lpu_program_load_path.sv
+rtl/program_load/lpu_program_load_subsystem.sv
+rtl/program_load/lpu_program_control_system.sv
+rtl/dma_native/lpu_dma_mem_wave.sv
+rtl/icu/icu_program_distribute/lpu_program_distribute_relay.sv
+rtl/icu/icu_program_distribute/lpu_program_distribute_relay_chain.sv
+rtl/integration/lpu_product_program_relay.sv
+rtl/core/lpu_execution_control.sv
+rtl/dma_native/lpu_transport_context_admission.sv
+rtl/dma_native/lpu_transport_wave_arbiter.sv

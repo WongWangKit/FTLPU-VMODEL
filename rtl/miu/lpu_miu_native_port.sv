@@ -1,7 +1,7 @@
 module lpu_miu_native_port import lpu_miu_cfg_pkg::*; #(
   parameter int M=MIU_AXI_PORTS,T=4,F=52, localparam int C=waves(M),L=waves(M)
 )(
-  input logic clk_i,rst_ni,legacy_block,
+  input logic clk_i,rst_ni,
   input logic [C-1:0] req,write_en,lease_ok,input logic [C-1:0][6:0] bank,
   input logic [C-1:0][4:0] stream,input logic [C-1:0][14:0] row,
   input logic [C-1:0][T*64-1:0] payload,output logic [C-1:0] ready,ret,error,
@@ -25,7 +25,7 @@ module lpu_miu_native_port import lpu_miu_cfg_pkg::*; #(
   always_comb begin
     v=0;w=0;ok=0;bk=0;rw=0;dat=0;sr=0;pick=0;
     for(int l=0;l<L;l++)for(int c=0;c<C;c++)
-      if(!v[l]&&req[c]&&lease_ok[c]&&!legacy_block&&int'(stream[c])==32-L+l&&
+      if(!v[l]&&req[c]&&lease_ok[c]&&int'(stream[c])==32-L+l&&
          (debt[l]==0||int'(owner[l])==c))begin
         pick[l]=A'(c);v[l]=1;w[l]=write_en[c];ok[l]=1;bk[l]=bank[c];rw[l]=row[c];
         dat[l]=payload[c];sr[l]=stream[c];
