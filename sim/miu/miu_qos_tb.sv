@@ -8,7 +8,15 @@ module miu_qos_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,parameter b
   logic [M-1:0] ar,arready,r,rready,iso,disabled;ax_t ax[M];r_t rd[M];mc_in_t rx[M];mc_out_t tx[M];
   int sent[N],seen[N],beats[M],borrowed,ires,iclient,goal,counter,start_ar;bit sampling;
   longint unsigned rb,wb;string name;
-  wire [M-1:0] dm=M'((1<<md0(M))-1),im=~dm;
+  wire [M-1:0] dm,im;
+  logic [31:0] backlog; bit waiting,read_mode;
+  wire [31:0] mode_read;wire mode_valid;wire [1:0] mode_resp;
+  lpu_miu_csr #(.M(M),.ARM(ARM)) csr(.clk_i(clk),.rst_ni(rst),
+    .awvalid(1'b0),.wvalid(1'b0),.bready(1'b1),.awaddr('0),.wdata('0),.wstrb('0),
+    .arvalid(read_mode),.araddr(16'h4),.rready(1'b1),.rvalid(mode_valid),.rdata(mode_read),.rresp(mode_resp),
+    .isolated(iso),.rd_fire(ar&arready),.wr_fire('0),.i_pending_bytes(backlog),.i_wait(waiting),
+    .i_mask(im),.d_mask(dm),.fetched('0),.completed('0),.failed('0),.wwbad('0),.wrbad('0),
+    .wrd('0),.target_status('0),.ibusy('0),.q_enabled(1'b0),.qfb('0),.events_set('0));
   lpu_miu #(.M(M)) dut(.clk_i(clk),.rst_ni(rst),.striped_i(striped),.stripe_size_i(0),.i_mask(im),.d_mask(dm),
     .external_quarantine(disabled),.req_valid(v),.req_ready(take),.req,.rsp_valid(rv),.rsp_ready(ready),.rsp,
     .arvalid(ar),.arready,.ar(ax),.rvalid(r),.rready,.r(rd),.port_isolated(iso));
@@ -54,7 +62,18 @@ module miu_qos_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,parameter b
   end
   task automatic reset_case(input int k,input bit stripe);
     @(negedge clk);rst=0;sampling=0;disabled=~M'((1<<k)-1);with_d=0;with_i=0;stop_d=0;striped=stripe;
+    backlog=0;waiting=0;read_mode=0;
     repeat(5)@(negedge clk);rst=1;repeat(3)@(negedge clk);
+    read_mode=1;@(negedge clk);read_mode=0;
+    if({mode_valid,mode_resp,mode_read}!=={1'b1,2'b0,32'(ARM?STEADY:AUTO_MODE)})
+      $fatal(1,"incorrect reset MODE %h",mode_read);
+    if(dm!==M'((1<<md0(M))-1)||im!==~dm)$fatal(1,"reset quotas");
+    backlog=(M-md0(M))*2048+1;@(negedge clk);
+    if(dm!==M'((1<<default_data_ports(M,ARM?STEADY:BOOT))-1)||im!==~dm)$fatal(1,"high backlog quota");
+    backlog=0;waiting=1;@(negedge clk);
+    if(dm!==M'((1<<default_data_ports(M,ARM?STEADY:BOOT))-1))$fatal(1,"premature downshift");
+    waiting=0;@(negedge clk);
+    if(dm!==M'((1<<md0(M))-1)||im!==~dm)$fatal(1,"low backlog quota");
   endtask
 `ifdef MIU_FSDB
   initial begin

@@ -11,10 +11,15 @@ p.add_argument('--stage',choices=['transport','system','qctl','frontends','mem_n
 p.add_argument('--verilator',default=os.environ.get('VERILATOR','verilator'))
 p.add_argument('--jobs',type=int,default=2)
 p.add_argument('--build-root',type=Path,required=True,help='Rebuildable binaries (outside results/)')
-a=p.parse_args();out=a.out.resolve();out.mkdir(parents=True,exist_ok=False)
+a=p.parse_args()
+if a.stage in ('system','mem_subsystem'):
+    p.error('historical single-AXI DUT ports; use sim/miu W1/FU_LOCAL, or run at the pre-cutover revision')
+out=a.out.resolve();out.mkdir(parents=True,exist_ok=False)
 build=a.build_root.resolve();build.mkdir(parents=True,exist_ok=False)
 (out/'invocation.json').write_text(json.dumps({k:str(v) for k,v in vars(a).items()},indent=2))
 files=[ROOT/l for l in (ROOT/'sim/filelist_program_integrated.f').read_text().splitlines() if l]
+supp='sim/program_load/filelist_legacy_units.f'
+files += [ROOT/l for l in (ROOT/supp).read_text().splitlines() if l and not l.startswith('//')]
 test={'transport':'program_transport_tb','system':'program_system_tb','qctl':'program_qctl_tb','frontends':'program_frontends_tb','mem_native':'program_mem_native_tb','mem_subsystem':'program_mem_subsystem_tb','axi_read':'program_axi_read_tb','epoch':'program_epoch_tb','prime_window':'program_prime_window_tb'}[a.stage]
 files.append(ROOT/f'sim/program_load/{test}.sv')
 (out/'sources.json').write_text(json.dumps({str(f.relative_to(ROOT)):hashlib.sha256(f.read_bytes()).hexdigest() for f in files},indent=2))
@@ -23,7 +28,7 @@ configs=[(64,1),(128,3),(256,3),(512,16)] if a.stage=='transport' else [(256,3)]
 for width,depth in configs:
     obj=build/f'obj_{width}_{depth}';obj.mkdir()
     cmd=[a.verilator,'--cc','--exe','--main','--build','--timing','--assert','--unroll-count','8192','-Wno-fatal','-j',str(a.jobs),
-         '--output-split','10000','--Mdir',str(obj),'-f','sim/filelist_program_integrated.f',
+         '--output-split','10000','--Mdir',str(obj),'-f','sim/filelist_program_integrated.f','-f',supp,
          f'sim/program_load/{test}.sv','--top-module',test]
     if a.stage=='transport':cmd += [f'-GDMA_DATA_WIDTH={width}',f'-GFIFO_DEPTH={depth}']
     # This bench selects passive SXM/VXM stream routing; the unissued ALUs

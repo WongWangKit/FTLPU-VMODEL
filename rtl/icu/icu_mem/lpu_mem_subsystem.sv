@@ -1,10 +1,10 @@
-module lpu_mem_subsystem #(
-	parameter integer HEMISPHERE_INDEX = lpu_program_load_pkg::PROGRAM_HEMISPHERE_EAST,
+module lpu_icu_mem_subsystem #(
+	parameter integer HEMISPHERE_INDEX = lpu_icu_program_load_pkg::PROGRAM_HEMISPHERE_EAST,
 	parameter integer IMEM_DEPTH = 131072,
 	parameter integer ACTIVE_CONTEXTS = 4,
-	parameter integer PROGRAM_PORT_COUNT = lpu_program_load_pkg::PROGRAM_RELAY_COUNT,
-	parameter integer PROGRAM_BANKS_PER_PORT = lpu_program_load_pkg::PROGRAM_RELAY_BANKS_PER_STAGE,
-	parameter integer DEPTH_ROWS = lpu_pkg::SRAM_DEPTH_ROWS,
+	parameter integer PROGRAM_PORT_COUNT = lpu_icu_program_load_pkg::PROGRAM_RELAY_COUNT,
+	parameter integer PROGRAM_BANKS_PER_PORT = lpu_icu_program_load_pkg::PROGRAM_RELAY_BANKS_PER_STAGE,
+	parameter integer DEPTH_ROWS = 0, // 0 selects the storage implementation default
 	parameter integer ACTIVE_COLUMNS = 52,
 	parameter bit USE_SRAM_MACRO = 1'b0,
 	parameter bit USE_NATIVE_MEM = 1'b1,
@@ -51,9 +51,9 @@ module lpu_mem_subsystem #(
 
 	input logic [PROGRAM_PORT_COUNT-1:0] program_valid_i,
 	output logic [PROGRAM_PORT_COUNT-1:0] program_ready_o,
-	input logic [PROGRAM_PORT_COUNT*lpu_program_load_pkg::PROGRAM_LOAD_CONTROL_WIDTH-1:0]
+	input logic [PROGRAM_PORT_COUNT*lpu_icu_program_load_pkg::PROGRAM_LOAD_CONTROL_WIDTH-1:0]
 		program_control_i,
-	input logic [PROGRAM_PORT_COUNT*lpu_program_load_pkg::PROGRAM_DESTINATION_WIDTH-1:0]
+	input logic [PROGRAM_PORT_COUNT*lpu_icu_program_load_pkg::PROGRAM_DESTINATION_WIDTH-1:0]
 		program_destination_i,
 	input logic [PROGRAM_PORT_COUNT*17-1:0] program_imem_address_i,
 	input logic [PROGRAM_PORT_COUNT*128-1:0] program_data_i,
@@ -85,7 +85,10 @@ module lpu_mem_subsystem #(
 	output logic [lpu_pkg::MEM_BANKS_PER_HEMISPHERE-1:0] mem_fault_o,
 	output logic conflict_o
 );
-	import lpu_program_load_pkg::*;
+	import lpu_icu_program_load_pkg::*;
+	// Native rows are addressed by a 15-bit command; the legacy abstract SRAM is wider.
+	localparam integer BANK_DEPTH = DEPTH_ROWS != 0 ? DEPTH_ROWS :
+		(USE_NATIVE_MEM ? 32768 : lpu_pkg::SRAM_DEPTH_ROWS);
 	localparam integer QUEUE_COUNT = lpu_pkg::MEM_BANKS_PER_HEMISPHERE;
 
 	logic [PROGRAM_PORT_COUNT-1:0] write_fire_w;
@@ -295,7 +298,6 @@ module lpu_mem_subsystem #(
 			logic [QUEUE_COUNT-1:0] native_issue_valid;
 			logic [QUEUE_COUNT*lpu_pkg::MEM_NATIVE_COMMAND_WIDTH-1:0] native_command;
 			logic [QUEUE_COUNT-1:0] command_fault;
-			logic [QUEUE_COUNT-1:0] command_unsupported;
 			logic [QUEUE_COUNT-1:0] native_bank_fault;
 			logic [2*4*32-1:0] boundary_valid_out;
 			logic [2*4*32*64-1:0] boundary_data_out;
@@ -313,14 +315,14 @@ module lpu_mem_subsystem #(
 			lpu_mem_srf_command_integration #(
 				.MEM_SLICES(lpu_pkg::MEM_SLICES_PER_HEMISPHERE),
 				.MEM_SLICES_PER_GROUP(lpu_pkg::MEM_SLICES_PER_GROUP),
-				.MEM_DEPTH_ROWS(DEPTH_ROWS),
+				.MEM_DEPTH_ROWS(BANK_DEPTH),
 				.COLUMNS(NATIVE_SRF_COLUMNS)
 			) u_native_mem (
 				.clk_i, .rst_ni,
 				.vmodel_issue_valid_i(execution_issue_valid),
 				.vmodel_issue_instruction_i(execution_issue_instruction),
 				.native_issue_valid_o(native_issue_valid), .native_issue_o(native_command),
-				.command_fault_o(command_fault), .command_unsupported_o(command_unsupported),
+				.command_fault_o(command_fault),
 				.boundary_valid_i({west_edge_valid_i, east_edge_valid_i}),
 				.boundary_data_i({west_edge_data_i, east_edge_data_i}),
 				.boundary_valid_o(boundary_valid_out), .boundary_data_o(boundary_data_out),
@@ -361,7 +363,7 @@ module lpu_mem_subsystem #(
 
 			// Legacy has one issue path per Slice, so Bank 1 raises a compatibility fault.
 			lpu_mem_hemisphere #(
-				.DEPTH_ROWS(DEPTH_ROWS), .ACTIVE_COLUMNS(ACTIVE_COLUMNS),
+				.DEPTH_ROWS(BANK_DEPTH), .ACTIVE_COLUMNS(ACTIVE_COLUMNS),
 				.USE_SRAM_MACRO(USE_SRAM_MACRO)
 			) u_legacy_mem (
 				.clk_i, .rst_ni, .run_i, .issue_valid_i(legacy_issue_valid),

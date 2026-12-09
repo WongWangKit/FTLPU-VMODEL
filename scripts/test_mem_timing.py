@@ -14,7 +14,7 @@ import shutil
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-CORE = [f"rtl/mem_native/{name}.sv" for name in (
+CORE = ["rtl/core/lpu_pkg.sv"] + [f"rtl/mem_native/{name}.sv" for name in (
     "mem_bank_superlane_leaf", "mem_bank_control_column", "mem_logical_bank_column",
     "mem_slice", "mem_group", "mem_hemisphere")]
 ADAPTERS = ["rtl/mem_native/mem_c7_primitive_adapter.sv",

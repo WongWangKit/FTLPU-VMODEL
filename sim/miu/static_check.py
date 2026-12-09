@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import re
 import os
 from pathlib import Path
 import subprocess
@@ -9,13 +10,24 @@ import sys
 
 from run_vcs import ROOT, files, matrix, target
 
+def tree_inventory():
+    # Check declared identities, not just duplicated path strings in one manifest.
+    defs = {}
+    for path in sorted((ROOT/"rtl").rglob("*")):
+        if path.suffix not in {".sv", ".svh", ".v", ".vh"}: continue
+        code = re.sub(r"/\*[\s\S]*?\*/|//[^\n]*", "", path.read_text(encoding="utf-8-sig"))
+        if re.search(r"\bMIU_MODE\b", code): raise ValueError(f"retired parameter: {path}")
+        for name in re.findall(r"\b(?:module|package)\s+(?:(?:automatic|static)\s+)?([\w$]+)", code):
+            if name in defs: raise ValueError(f"duplicate {name}: {defs[name]}, {path}")
+            defs[name] = str(path.relative_to(ROOT))
+    return defs
+
 def command(case,workload):
     import pyslang as s
     m,t,arm=case
-    top,src,params,_=target(m or 6,t,arm,m==0,workload)
+    top,src,params,_=target(m,t,arm,False,workload)
     new=top=="miu_system_tb"
     args=" ".join(f"-G {k}={v}" for k,v in params.items())+" "+" ".join(p.relative_to(ROOT).as_posix() for p in src)
-    if workload=="31":args+=" +define+FTLPU_P0_DPI"
     d=s.driver.Driver();d.addStandardArgs()
     if not (d.parseCommandLine(f"slang --timescale 1ns/1ps --top {top} "+args) and
             d.processOptions() and d.parseAllSources()):return 1
@@ -31,7 +43,7 @@ def command(case,workload):
         # Check the sizes that actually reach the selected product top, not only cfg functions.
         for port,width in {"miu_iwords_o":ni*256,"miu_iaddr_o":ni*17,"miu_isolated_o":m,
                 "mreq":2*w,"mret":2*w,"mbank":2*w*7,"mstream":2*w*5,"mrow":2*w*15,
-                "mdin":2*w*t*64,"mdout":2*w*t*64,"miu_events_o":64,"qctl_event_mask_i":228}.items():
+                "mdin":2*w*t*64,"mdout":2*w*t*64,"miu_events_o":64,"qctl_queue_active_o":228}.items():
             obj=b.lookupName("dut."+port)
             if obj is None or obj.type.bitWidth!=width:raise ValueError("product interface width: "+port)
         if parm("dut.u_miu_planes.NI")!=ni or parm("dut.u_miu_planes.ND")!=m:raise ValueError("engine counts")
@@ -51,11 +63,15 @@ def command(case,workload):
         if (b.lookupName("dut.u_miu_planes.weight.g_hw_expert.u_expert") is not None)!=bool(not arm):
             raise ValueError("expert route was not specialized")
         for h in range(2):
+            if parm(f"dut.gen_hemisphere[{h}].u_half.gen_sxm_execution.program_port.Q")!=2:
+                raise ValueError("two single-slot SXM queues required per hemisphere")
             path=f"dut.gen_hemisphere[{h}].u_half.u_mem_subsystem.multi_wave.waves_i"
             if parm(path+".L")!=w or parm(path+".S")!=16+t:raise ValueError("hemisphere wave geometry")
             for tail in ("u_mem_subsystem.gen_miu_bank[0].target","g_queue[4].g_miu_icu.target"):
                 path=f"dut.gen_hemisphere[{h}].u_half."+tail
                 if parm(path+".S")!=2 or parm(path+".LANES")!=ni//2:raise ValueError("actual ICU slot / write port geometry")
+        if parm("dut.gen_vxm_execution.program_port.Q")!=8 or str(b.lookupName("dut.u_peer_subsystem.RING_ONLY").value)!="1'b1":
+            raise ValueError("central VXM and peer specialization")
         print(f"STATIC M={m} T={t} ARM={arm} I={ni} D={m} D_contexts={contexts} W/hem={w} RX={rx//1024} KiB")
     return 0
 
@@ -69,6 +85,7 @@ if __name__=="__main__":
     results={};src=set();visited=set()
     tasks=[(m,t,arm,old,cases) for m,t,arm,old,cases in matrix()]
     product=files("rtl/filelist_product.f")
+    (out/"rtl-inventory.json").write_text(json.dumps(tree_inventory(),indent=2))
     if len(product)!=len(set(product)) or any(files(p)!=product for p in ("sim/filelist.f","sim/filelist_program_integrated.f")):
         raise ValueError("stale or duplicated product manifest")
     src.update(ROOT/p for p in ("sim/miu/run_vcs.py","sim/miu/static_check.py","sim/miu/filelist_system.f",

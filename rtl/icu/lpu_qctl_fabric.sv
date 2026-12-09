@@ -1,4 +1,4 @@
-module lpu_qctl_fabric #(
+module lpu_legacy_qctl_fabric #(
 	parameter integer POOL_DEPTH = 512,
 	parameter integer QUEUE_COUNT = 228,
 	parameter integer QUEUE_ENTRY_LIMIT = 16,
@@ -29,7 +29,7 @@ module lpu_qctl_fabric #(
 	input logic load_valid_i,
 	output logic load_ready_o,
 	input logic [POOL_ADDRESS_WIDTH-1:0] load_address_i,
-	input logic [lpu_qctl_pkg::QCTL_RECORD_WIDTH-1:0] load_data_i,
+	input logic [lpu_legacy_qctl_pkg::QCTL_RECORD_WIDTH-1:0] load_data_i,
 
 	// Each vector lane is owned by the Scheduler with the same logical Queue ID.
 	input logic event_valid_i,
@@ -48,14 +48,14 @@ module lpu_qctl_fabric #(
 	output logic [QUEUE_COUNT-1:0] notify_valid_o,
 	input logic [QUEUE_COUNT-1:0] notify_ready_i,
 	output logic [QUEUE_COUNT-1:0] mem_packet_valid_o,
-	output logic [QUEUE_COUNT*lpu_qctl_pkg::QCTL_OPERAND_WIDTH-1:0] mem_packet_ordinal_o,
+	output logic [QUEUE_COUNT*lpu_legacy_qctl_pkg::QCTL_OPERAND_WIDTH-1:0] mem_packet_ordinal_o,
 	input logic [QUEUE_COUNT-1:0] mem_packet_retired_i,
 
 	output logic [QUEUE_COUNT-1:0] queue_active_o,
 	output logic [QUEUE_COUNT-1:0] scheduler_enable_o,
-	output logic [QUEUE_COUNT*lpu_qctl_pkg::QCTL_CYCLE_WIDTH-1:0] queue_cycle_o,
+	output logic [QUEUE_COUNT*lpu_legacy_qctl_pkg::QCTL_CYCLE_WIDTH-1:0] queue_cycle_o,
 	output logic [QUEUE_COUNT-1:0] wait_event_blocked_o,
-	output logic [QUEUE_COUNT*lpu_qctl_pkg::QCTL_OPERAND_WIDTH-1:0] wait_event_tag_o,
+	output logic [QUEUE_COUNT*lpu_legacy_qctl_pkg::QCTL_OPERAND_WIDTH-1:0] wait_event_tag_o,
 	output logic [QUEUE_COUNT-1:0] primed_o,
 	output logic [QUEUE_COUNT-1:0] done_o,
 	output logic all_primed_o,
@@ -76,7 +76,7 @@ module lpu_qctl_fabric #(
 	logic [QUEUE_COUNT*GENERATION_WIDTH-1:0] request_generation;
 	logic response_valid;
 	logic [QUEUE_ID_WIDTH-1:0] response_queue;
-	logic [lpu_qctl_pkg::QCTL_RECORD_WIDTH-1:0] response_data;
+	logic [lpu_legacy_qctl_pkg::QCTL_RECORD_WIDTH-1:0] response_data;
 	logic response_error;
 	logic pool_fault;
 	logic [3:0] pool_fault_code;
@@ -205,19 +205,19 @@ module lpu_qctl_fabric #(
 				.pool_response_error_i(response_error),
 				.event_valid_i(selected_fire[queue_index]),
 				.event_ready_o(),
-				.event_tag_i(wait_event_tag_o[queue_index*lpu_qctl_pkg::QCTL_OPERAND_WIDTH+:lpu_qctl_pkg::QCTL_OPERAND_WIDTH]),
+				.event_tag_i(wait_event_tag_o[queue_index*lpu_legacy_qctl_pkg::QCTL_OPERAND_WIDTH+:lpu_legacy_qctl_pkg::QCTL_OPERAND_WIDTH]),
 				.sync_valid_i(sync_valid_i[queue_index]),
 				.sync_ready_o(sync_ready_o[queue_index]),
 				.notify_valid_o(notify_valid_o[queue_index]),
 				.notify_ready_i(notify_ready_i[queue_index]),
 				.mem_packet_valid_o(mem_packet_valid_o[queue_index]),
-				.mem_packet_ordinal_o(mem_packet_ordinal_o[queue_index*lpu_qctl_pkg::QCTL_OPERAND_WIDTH+:lpu_qctl_pkg::QCTL_OPERAND_WIDTH]),
+				.mem_packet_ordinal_o(mem_packet_ordinal_o[queue_index*lpu_legacy_qctl_pkg::QCTL_OPERAND_WIDTH+:lpu_legacy_qctl_pkg::QCTL_OPERAND_WIDTH]),
 				.mem_packet_retired_i(mem_packet_retired_i[queue_index]),
 				.run_i(run_i),
 				.scheduler_enable_o(scheduler_enable_o[queue_index]),
-				.queue_cycle_o(queue_cycle_o[queue_index*lpu_qctl_pkg::QCTL_CYCLE_WIDTH+:lpu_qctl_pkg::QCTL_CYCLE_WIDTH]),
+				.queue_cycle_o(queue_cycle_o[queue_index*lpu_legacy_qctl_pkg::QCTL_CYCLE_WIDTH+:lpu_legacy_qctl_pkg::QCTL_CYCLE_WIDTH]),
 				.wait_event_blocked_o(wait_event_blocked_o[queue_index]),
-				.wait_event_tag_o(wait_event_tag_o[queue_index*lpu_qctl_pkg::QCTL_OPERAND_WIDTH+:lpu_qctl_pkg::QCTL_OPERAND_WIDTH]),
+				.wait_event_tag_o(wait_event_tag_o[queue_index*lpu_legacy_qctl_pkg::QCTL_OPERAND_WIDTH+:lpu_legacy_qctl_pkg::QCTL_OPERAND_WIDTH]),
 				.primed_o(primed_o[queue_index]),
 				.done_o(done_o[queue_index]),
 				.fault_o(controller_fault[queue_index]),

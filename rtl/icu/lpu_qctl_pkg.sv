@@ -1,4 +1,4 @@
-package lpu_qctl_pkg;
+package lpu_legacy_qctl_pkg;
 	localparam integer QCTL_RECORD_WIDTH = 96;
 	localparam integer QCTL_CYCLE_WIDTH = 32;
 	localparam integer QCTL_OPCODE_WIDTH = 4;

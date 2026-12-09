@@ -306,9 +306,9 @@ module lpu_mem_macro_decoder #(parameter integer PACKED_MEM_ROW_BITS = 13) (
 
 		decoded_inner_span_w = {32'd0, decoded_inner_count_w - 32'd1} * {32'd0, decoded_inner_interval_w};
 		decoded_native_illegal_w = (template_native_q[29:28] != 2'd0) || (template_native_q[14:9] != 0) ||
-			!((template_native_q[2:0] == 3'd0) || (template_native_q[2:0] == 3'd1) ||
-			(template_native_q[2:0] == 3'd5) || (template_native_q[2:0] == 3'd6)) ||
-			(template_native_q[31] && (template_native_q[2:0] != 3'd1));
+			!((template_native_q[2:0] == lpu_pkg::MEM_READ) || (template_native_q[2:0] == lpu_pkg::MEM_WRITE) ||
+			(template_native_q[2:0] == lpu_pkg::MEM_DIAGONAL_READ) || (template_native_q[2:0] == lpu_pkg::MEM_DIAGONAL_WRITE)) ||
+			(template_native_q[31] && (template_native_q[2:0] != lpu_pkg::MEM_WRITE));
 		decoded_schedule_illegal_w = (decoded_target_w != MEM_ADDRESS_TARGET) ||
 			(decoded_inner_count_w == 32'd0) || (decoded_inner_interval_w == 32'd0) ||
 			(decoded_outer_count_w == 32'd0) || (decoded_outer_interval_w == 32'd0) ||

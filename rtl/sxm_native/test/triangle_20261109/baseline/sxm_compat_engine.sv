@@ -2,7 +2,7 @@
 // Legacy T/P control and routing, sharing sxm_row_core payload storage.
 // T captures at root R + tile; P outputs in its effective instruction cycle.
 // Missing ready tiles are skipped for diagonal head/tail, never queued.
-module sxm_compat_engine #(
+module sxm_20261109_compat_engine #(
   parameter integer T=4,
   localparam integer TW=$clog2(T), LB=(T<4?5:TW+3), TB=(T<4?3:TW+1),
   localparam integer RAW_BITS=((240+8*T*LB+8+TB+31)/32)*32
@@ -28,9 +28,9 @@ module sxm_compat_engine #(
   wire [3:0] tr,pr,unused_tr,unused_pr;
   wire [TB-1:0] pt,unused_tt;
   wire [8*T*LB-1:0] pm,unused_tm;
-  sxm_compat_decode #(.T(T)) dt(.raw_i(t_raw_i),.family_i(t_family_i),.permute_i(1'b0),
+  sxm_20261109_compat_decode #(.T(T)) dt(.raw_i(t_raw_i),.family_i(t_family_i),.permute_i(1'b0),
     .ok_o(tok),.src_o(ts),.dst_o(td),.input_row_o(tr),.output_row_o(unused_pr),.tile_o(unused_tt),.map_o(unused_tm));
-  sxm_compat_decode #(.T(T)) dp(.raw_i(p_raw_i),.family_i(p_family_i),.permute_i(1'b1),
+  sxm_20261109_compat_decode #(.T(T)) dp(.raw_i(p_raw_i),.family_i(p_family_i),.permute_i(1'b1),
     .ok_o(pok),.src_o(ps),.dst_o(pd),.input_row_o(unused_tr),.output_row_o(pr),.tile_o(pt),.map_o(pm));
   // Only the existing northward T control hops. No payload pipeline/FIFO.
   reg [195:0] north_q[1:T-1];

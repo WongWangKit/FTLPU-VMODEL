@@ -71,6 +71,7 @@ puts $fd {set_output_delay -clock mem_clk -max 0.200 [all_outputs]}
 puts $fd {set_false_path -from [get_ports rst_ni]}
 close $fd
 
+read_verilog -sv [file join $root rtl core lpu_pkg.sv]
 foreach name {mem_bank_control_column mem_bank_superlane_leaf mem_logical_bank_column mem_slice mem_group mem_hemisphere} {
     read_verilog -sv [file join $root rtl mem_native ${name}.sv]
 }

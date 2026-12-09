@@ -5,7 +5,7 @@ Generator assertions make upstream changes explicit rather than silently drift.
 from pathlib import Path
 import re,hashlib
 R=Path(__file__).resolve().parents[3]/'lpu_src/FTLPU-VMODEL'
-p=R/'rtl/sxm_native/sxm_row_core.sv';s=p.read_text(encoding='utf-8-sig')
+p=R/'rtl/sxm_native/test/triangle_20261109/baseline/sxm_row_core.sv';s=p.read_text(encoding='utf-8-sig')
 s=s.replace('module sxm_row_core #(', 'module sxm_triangle_row_frontend #(')
 s=s.replace('localparam integer SLOTS = T*T','localparam integer SLOTS = T*(T+1)/2')
 s=s.replace('output wire [T*1024-1:0] compat_read_data_o','output wire [T*1024-1:0] compat_read_data_o,\n  input wire [SLOTS*2048-1:0] pool_read_i,\n  output reg [SLOTS*8-1:0] pool_write_rows_o,\n  output reg [SLOTS*2048-1:0] pool_write_data_o')

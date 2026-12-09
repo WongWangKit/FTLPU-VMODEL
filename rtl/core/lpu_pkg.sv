@@ -270,7 +270,9 @@ package lpu_pkg;
     MEM_WRITE      = 3'd1,
     MEM_READ_WRITE = 3'd2,
     MEM_GATHER     = 3'd3,
-    MEM_SCATTER    = 3'd4
+    MEM_SCATTER    = 3'd4,
+    MEM_DIAGONAL_READ  = 3'd5,
+    MEM_DIAGONAL_WRITE = 3'd6
   } mem_opcode_e;
 
   typedef enum logic [1:0] {

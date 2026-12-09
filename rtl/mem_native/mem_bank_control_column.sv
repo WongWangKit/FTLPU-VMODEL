@@ -100,10 +100,10 @@ module mem_bank_control_column #(
             // A diagonal keeps the bank and aligned row group. Decode only
             // at the leaf tap: the unmodified root address continues north.
             localparam integer PHASE_BITS = $clog2(P_TILE_ROWS);
-            wire diag_rd = tile_cmd[2:0] == 3'd5;
-            wire diag_wr = tile_cmd[2:0] == 3'd6;
+            wire diag_rd = tile_cmd[2:0] == lpu_pkg::MEM_DIAGONAL_READ;
+            wire diag_wr = tile_cmd[2:0] == lpu_pkg::MEM_DIAGONAL_WRITE;
             wire [PHASE_BITS-1:0] phase = tile_cmd[15+:PHASE_BITS] + PHASE_BITS'(tile);
-            assign leaf_cmd_opcode_o[tile*3 +: 3] = diag_rd ? 3'd0 : diag_wr ? 3'd1 : tile_cmd[2:0];
+            assign leaf_cmd_opcode_o[tile*3 +: 3] = diag_rd ? lpu_pkg::MEM_READ : diag_wr ? lpu_pkg::MEM_WRITE : tile_cmd[2:0];
             assign leaf_cmd_stream_idx_o[tile*5 +: 5] = tile_cmd[7:3];
             assign leaf_cmd_stream_dir_o[tile] = tile_cmd[8];
             assign leaf_cmd_row_o[tile*15 +: 15] = (diag_rd || diag_wr) ?

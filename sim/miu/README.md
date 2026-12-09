@@ -1,6 +1,6 @@
 # MIU v0.3：产品 RTL 手动 VCS 验收
 
-基线：`integration/unified-icu-v1-20261202`／`4fcd327b9447b917854177850cf65cd4913e211b` 加**正式工作树未提交的文件**。约束见[冻结规范](../../spec_dma_integration/MIU与指令数据DMA解耦微架构规范_v0.1.md)。提交验收机时包括未跟踪的 RTL、测试、filelist 及 fixtures；仅复制 HEAD 或 git diff 不够。产品用 `lpu_top(MIU_MODE=1,PRODUCT_PROFILE=1)`，旧接口回归用 MIU_MODE=0。不需要综合或 STA。
+当前产品 `lpu_top` 只使用 MIU 多 AXI。旧 P0 / 单口 loader 的历史验收取重构前版本；不参与本版 PASS 计数。
 
 ## 运行：一次编译，多用例复用
 
@@ -9,31 +9,14 @@ VCS 使用原生 Linux、Python 3.9+ 及 64 位许可证，当前目录为 VMODE
 ```sh
 export OUT=/var/tmp/ftlpu-miu-v03-$USER
 python3 -B sim/miu/run_vcs.py --acceptance --plan
-# 纯 RTL 完整矩阵；31 号的两档软件 DPI 驱动将明确记为 NOT_RUN。
-python3 -B sim/miu/run_vcs.py --acceptance --rtl-only --scratch "$OUT"
-# 包括原软件驱动的完整验收（下文四个环境变量必须就绪）
+# 当前产品矩阵（不需要旧 P0 DPI）
 python3 -B sim/miu/run_vcs.py --acceptance --scratch "$OUT"
 # 最先定位性能门槛 / 仅对一个失败区间开 FSDB
 python3 -B sim/miu/run_vcs.py --m 4 --t 2 --cases W2 --scratch "$OUT"
 python3 -B sim/miu/run_vcs.py --m 6 --t 4 --cases W3_PREFILL --scratch "$OUT" --fsdb 4300 4550
 ```
 
-完整验收的额外输入只用于旧 P0 case 31。设置 `LPU_P0_IMAGE16/32` 为两档原编译镜像（本工程保存处：LPU 根目录下 `learn/data_dma_top_20261124/results/bank_release02/{16,32}/a.ftlpu`），`LPU_P0_DPI16/32` 为相应 **Linux** runtime 动态库的绝对路径。Windows DLL 不能复用。构建示例（`SW`、`CM` 指向配套 SOFTWARE、CMODEL；`BUILD16/32` 为已按档构建且开启 PIC 的 runtime 构建树）：
-
-```sh
-mkdir -p "$OUT/dpi"
-for v in 16 32; do
-  name=BUILD$v; b=${!name}
-  g++ -std=c++20 -O1 -fPIC -shared '-D__declspec(x)=' \
-    -I"$b/generated/include" -I"$CM/include" -I"$SW/runtime/include" \
-    sim/dma_native/p0_driver_dpi.cpp "$b/runtime/libftlpu_software.a" \
-    "$b/runtime/libftlpu_cmodel_static.a" -o "$OUT/dpi/p0client$v.so" || exit 1
-  export "LPU_P0_DPI$v=$OUT/dpi/p0client$v.so"
-  export "LPU_P0_IMAGE$v=$LPU_FIXTURES/bank_release02/$v/a.ftlpu"
-done
-```
-
-`LPU_FIXTURES` 指向复制到验收机的原 `data_dma_top_20261124/results`。这步只在编译 DPI 时需要 GNU Bash。`+CASE` 是运行期输入；普通与 FSDB 调试的编译缓存分开，FSDB 要求 `VERDI_HOME`。缓存按工具版本、顶层、参数、编译旗标、源码顺序/内容及 DPI 库散列重用。每次执行独立记录 compile/run 命令、日志和结果；总索引在启动时打印的 `matrix-*/results.json`。判定要求退出码与具体 PASS 标记，不以编译成功替代运行。超载重排队而非忽略用例；须使用可观测全机负载的验收机，所有会话共享 `/var/tmp/ftlpu-simulation-v1.lock`。软件镜像、CModel 带宽前瞻和整网推理不由 RTL 微基准代签。
+`+CASE` 是运行期输入；普通与 FSDB 调试的缓存分开。Linux 所有会话共享 `/var/tmp/ftlpu-simulation-v1.lock`。
 
 ## 参数与数据路径
 
@@ -45,7 +28,7 @@ done
 
 - **D：**每环独立预取 FIFO → Direct LOAD / 已获租约的后台权重和专家段共用多上下文读引擎；STORE 和 Indexed KV 仍使用标量 mover。物理 AXI 口、RT 和 Q 未增加。每个上下文独立预留接收空间，按 4 KiB、突发上限和可用额度拆请求；LPU16 对齐的一个 32 B R 可同拍收两个 16 B 向量。bank、stream 与行步长沿用授权，不为制造并行改写地址。
 - **权重页何时可用：**不同槽的 BG 可以并行；同一槽的连续 BG 命令仍串行。片上专家扫描器整表预检后，向该环及其对半球配对引擎提前发后续段；同引擎有 bank 或 stream 冲突则等。不同段在途、到窗和 MEM 返回独立记账，只有所有专家段退休才发布整页；失败时停止发布、等待已承诺工作排空，租约须显式退休。一次仅扫描一个专家任务。这里没有承诺 W2 对普通连续读的 GB/s 门槛同样适用于 MoE。
-- **I：**实际 DDR 字节 → NI 突发读引擎 → 各半球独立 256 bit 写接口 → 每个 MEM bank / 物理 MXM 的五类本地队列。每槽有私有存储和独立的原宏译码/调度上下文；SEAL 检查实写范围，PRIME 等待实际可执行前缀。旧槽调度排空并且 MEM R1 或 MXM 物理尾部安全后才切换；首条何拍取决于镜像，首条到期为 0 才要求翻槽边沿实际发射。未加 SXM/VXM 双槽。
+- **I：**实际 DDR 字节 → NI 突发读引擎 → 各半球独立 256 bit 写接口 → 每个 MEM bank / 物理 MXM 的五类本地队列。每槽有私有存储和独立的原宏译码/调度上下文；SEAL 检查实写范围，PRIME 等待实际可执行前缀。旧槽调度排空并且 MEM R1 或 MXM 物理尾部安全后才切换；首条何拍取决于镜像，首条到期为 0 才要求翻槽边沿实际发射。未加 SXM/VXM 双槽。 SXM 每半球 T/P 各有单槽；VXM 中央八队列经东半球 I 口。对每个装入的队列执行 LOAD/SEAL/PRIME，再对组内一员 ARM 同组启动。
 - **同步：**各环按显式事件及资源所有权运行；不以“整个 AXI 空闲／全片程序停止”为准入条件。Wave 需要调度端给出覆盖完整波前的 bank 与 SR 授权；已经启动的波前继续排空。本台在指定的无冲突资源布局上用真实消费、SR、SRAM 测通路，不代替通用编译器日历验证。P 从独立 TCM 读描述符，连接物理 Peer 端点，不借东侧指令 loader。
 - **ARM=0**：片上专家表扫描、全段预检、驻留命中、权重双槽和自动模式。**ARM=1**：不例化 D-Ring 专家查表器和自动调额器，ARM 负责预检并把一个专家展开为一批 BG；硬件仍守住跨段身份、窗口、实写和失败不发布。这里测 MMIO 主机事务，不是启动 ARM CPU／固件。
 
@@ -59,12 +42,12 @@ python -B sim/miu/run_weight_xsim.py --m 6 --t 4
 python -B sim/miu/run_weight_xsim.py --m 4 --t 2 --arm 1 --cases BG_PAR,BG_EXPIRE
 python -B sim/miu/run_weight_xsim.py --m 4 --t 2 --cases W4_PAR,W4,D_ORDER,W4_INDEX,DATA_ERR
 python -B sim/miu/run_weight_xsim.py --m 6 --t 4 --cases W4_PAR,W4
-python -B sim/miu/run_weight_xsim.py --t 2 --cases LEGACY_EXPERT
+python -B sim/miu/run_weight_xsim.py --m 4 --t 2 --cases FU_LOCAL,FU_DIAG,FU_LUT_COLLISION,P_PLANE,W1,HOL,BALANCE
 ```
 
 前三行使用真实 MMIO、D-Ring、MIU、DDR 返回和生产权重逻辑。MEM 接收端用可停顿、延迟 7 拍的返回夹具，逐向量核对 bank、stream、row 和每个字节。BG_PAR / EXP_PAR 阻塞老 stream，让年轻段先写完，要求 CQ 和页事件仍不提前；EXP_CROSS 把后一段放到对侧；EXP_SERIAL 检查同一 stream 不并发；EXP_BAD 要求错误末段导致零 payload AR；BG_EXPIRE / EXP_RERR 检查失败页和健康页隔离、排空。
 
-W4_PAR 在真实 `lpu_top` 禁用第一条 SR 的许可，检查第二段 41 个 MEM 向量写返回、第一段 0 个返回时，页仍不可见。放开第一条 SR 后必须完成两次 STORE，逐字节检查 DDR 和页外保护字节。W4 保留原同流专家 + 索引 KV 混合；LEGACY_EXPERT 对应原 shared-DMA 用例 36。所有用例经共用 Windows Job 队列，快照按源码和配置复用；日志在命令打印的 D 盘目录。
+W4_PAR 在真实 `lpu_top` 禁用第一条 SR 的许可，检查第二段 41 个 MEM 向量写返回、第一段 0 个返回时，页仍不可见。放开第一条 SR 后必须完成两次 STORE，逐字节检查 DDR 和页外保护字节。W4 保留原同流专家 + 索引 KV 混合；原 shared-DMA 用例 36 已退役。所有用例经共用 Windows Job 队列，快照按源码和配置复用；日志在命令打印的 D 盘目录。
 
 ### 2026-12-04：产品顶层 XSim 观测
 
@@ -91,7 +74,7 @@ W4_PAR 证明同一环中后一专家段可以先写完。W4 混合用例的两�
 |D_ORDER|在同一 D 环撤去头描述符的 stream 授权，要求第二个 bank 已经物理退休 32 个向量而环 CQ 仍为 0；恢复后按序发布三个事件，第三项复用第一项的原 stream，再回读三份数据。|
 |I_RECOVERY|真实 AR 被接收后，取消在途 shadow 并排空；故意给一次合法 AXI 返回但损坏的 96 bit 镜像，要求真实 PRIME 失败；旧槽照常执行、D 回写正确，再装干净段，检查仅重置已排空环的计数。|
 |P_PLANE / P_PAIR|P 从本地 TCM 取描述符。两片分别有真实顶层与 DDR；A 的 D LOAD→P SEND→链路→B 的 P RECV→原生实写→D STORE，逐字节对照、检查前后保护字节及信用。发送握手不充作远端提交。|
-|旧接口|两档 P0 #30–37（含真实 DPI #31）、Peer #40–56，原 program_load 传输/前端/控制用例、Unified ICU 定向用例（含原 FP16 数值资产、真实 160 字 MEM 镜像及 disabled 负例）。清单及几何见 `--acceptance --plan`。不包含仓内所有无关 FU、PHY 或系统软件测试。|
+|历史接口|旧 P0、v41 Peer 和经典程序 loader 不纳入本矩阵。保留的断言、替代场景和未迁移项见 [切换清单](MIU_ONLY_CUTOVER.md)。|
 
 旧 MEM/VXM 的四份不可变输入在 `fixtures/`，来自原 Unified ICU V2 包 `inputs/r02/W_mem_enabled` 和 `inputs/resume02/ZF_vunit`；保留原数据值，仅规范化换行。
 

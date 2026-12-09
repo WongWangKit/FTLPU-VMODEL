@@ -1,7 +1,7 @@
 // One hemisphere. A lane owns its (bank, SR stream) until its last return.
 // No AXI or downstream READY is allowed to interrupt a launched tile wave.
 module lpu_miu_wave_bank import lpu_miu_cfg_pkg::*; #(
-  parameter int M=MIU_AXI_PORTS,T=4,F=52,localparam int L=waves(M),S=16+T
+  parameter int M=MIU_AXI_PORTS,T=4,F=52,L=waves(M),S=16+T
 )(
   input logic clk_i,rst_ni,input logic [L-1:0] req,write_en,lease_ok,
   input logic [L-1:0][6:0] bank,input logic [L-1:0][4:0] stream,

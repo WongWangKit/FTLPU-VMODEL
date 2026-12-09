@@ -4,7 +4,7 @@
 // 1: fixed CModel raw (geometry-dependent, rows restricted to 0..8);
 // 2: local API transport using CModel field locations, plus broadcast/consume.
 // Family 2 is NOT a new ICU encoding. Family 3 is rejected.
-module sxm_compat_decode #(
+module sxm_20261109_compat_decode #(
   parameter integer T=4,
   localparam integer LB=(T<4?5:$clog2(8*T)), TB=(T<4?3:$clog2(T)+1),
   localparam integer ROW=240+8*T*LB, USED=ROW+8+TB,

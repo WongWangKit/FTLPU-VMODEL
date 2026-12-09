@@ -110,11 +110,11 @@ module mem_slice #(
 
             assign issue_command = bank_issue_i[bank*32 +: 32];
             assign issue_opcode = issue_command[2:0];
-            assign supported_opcode = (issue_opcode == 3'b000) ||
-                                      (issue_opcode == 3'b001) ||
-                                      (issue_opcode == 3'd5) || (issue_opcode == 3'd6);
+            assign supported_opcode = (issue_opcode == lpu_pkg::MEM_READ) ||
+                                      (issue_opcode == lpu_pkg::MEM_WRITE) ||
+                                      (issue_opcode == lpu_pkg::MEM_DIAGONAL_READ) || (issue_opcode == lpu_pkg::MEM_DIAGONAL_WRITE);
             assign read_preserve_illegal =
-                (issue_opcode != 3'd1) && issue_command[31];
+                (issue_opcode != lpu_pkg::MEM_WRITE) && issue_command[31];
             assign issue_legal[bank] = supported_opcode &&
                                        !read_preserve_illegal &&
                                        (issue_command[14:9] == 6'b0) &&

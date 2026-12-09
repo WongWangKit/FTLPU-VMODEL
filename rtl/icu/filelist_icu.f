@@ -4,6 +4,7 @@
 # lpu_fifo/lpu_sram and the FU execution/stream modules remain external
 # dependencies. Do not add a second copy of the same package/module through
 # another filelist. This manifest does not replace the SoC integration list.
+rtl/program_load/lpu_program_load_pkg.sv
 rtl/icu/icu_program_load/lpu_program_load_pkg.sv
 rtl/icu/icu_mxm/lpu_mxm_isa_pkg.sv
 rtl/icu/icu_qctl/lpu_qctl_pkg.sv
@@ -36,14 +37,20 @@ rtl/icu/icu_mxm/lpu_mxm_local_imem_frontend.sv
 rtl/icu/icu_mxm/lpu_mxm_subsystem.sv
 rtl/icu/icu_qctl/lpu_qctl_load_manager.sv
 rtl/icu/icu_qctl/lpu_qctl_relay.sv
+rtl/icu/lpu_qctl_event_buffer.sv
 rtl/icu/icu_qctl/lpu_qctl_relay_chain.sv
 rtl/icu/icu_qctl/lpu_qctl_controller.sv
 rtl/icu/icu_qctl/lpu_qctl_endpoint.sv
 rtl/icu/icu_qctl/lpu_qctl_event_buffer.sv
 rtl/icu/icu_qctl/lpu_qctl_fabric.sv
 rtl/icu/icu_qctl/lpu_qctl_global_subsystem.sv
-rtl/icu/icu_sxm/lpu_sxm_native_issue_calendar.sv
-rtl/icu/icu_sxm/lpu_sxm_native_subsystem.sv
+rtl/icu/icu_sxm/lpu_sxm_local_imem.sv
+rtl/icu/icu_sxm/lpu_sxm_imem_fetch.sv
+rtl/icu/icu_sxm/lpu_sxm_macro_decoder.sv
+rtl/icu/icu_sxm/lpu_sxm_macro_scheduler.sv
+rtl/icu/icu_sxm/lpu_sxm_macro_frontend.sv
+rtl/icu/icu_sxm/lpu_sxm_local_imem_frontend.sv
+rtl/icu/icu_sxm/lpu_sxm_subsystem.sv
 rtl/icu/icu_vxm/lpu_vxm_sequential_decoder.sv
 rtl/icu/icu_vxm/lpu_vxm_local_imem_frontend.sv
 rtl/icu/icu_vxm/lpu_vxm_instruction_controller.sv
