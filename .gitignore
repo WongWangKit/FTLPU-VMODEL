@@ -89,6 +89,12 @@ routed.v
 .azure/
 .codex/
 .agents/
+# Share only this reviewed team skill; keep other agent state ignored.
+!/.agents/
+/.agents/*
+!/.agents/skills/
+/.agents/skills/*
+!/.agents/skills/github-merge-audit/
 .git-credentials
 .netrc
 _netrc
