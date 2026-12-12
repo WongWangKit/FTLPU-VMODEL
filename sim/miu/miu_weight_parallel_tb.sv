@@ -19,16 +19,17 @@ module miu_weight_parallel_tb import lpu_miu_cfg_pkg::*; #(parameter int M=4,T=2
     assign tx[p]='{arv[p],rr[p],awv[p],wv[p],br[p],ar[p],aw[p],w[p]};
     assign {arr[p],rv[p],awr[p],wr[p],bv[p],r[p],b[p]}=rx[p];
   end
+  rd_req_t unused_req[ni(M)];for(genvar c=0;c<ni(M);c++)assign unused_req[c]='0;
   lpu_miu_dma_planes #(.M(M),.T(T),.F(F),.ROWS(lpu_pkg::bank_rows_for_tiles(T)),.ARM(ARM)) dut(
     .clk_i(clk),.rst_ni(rst),.awvalid(ctl.av),.wvalid(ctl.wv),.bready(1'b1),.arvalid(ctl.rv),.rready(1'b1),
     .awaddr(ctl.wa),.araddr(ctl.ra),.wdata(ctl.data),.wstrb(4'hf),.awready(ctl_r.ar),.wready(ctl_r.wr),
     .bvalid(ctl_r.bv),.arready(ctl_r.rar),.rvalid(ctl_r.rv),.bresp(ctl_r.b),.rresp(ctl_r.r),.rdata(ctl_r.data),
     .marv(arv),.mrr(rr),.mawv(awv),.mwv(wv),.mbr(br),.isolated(iso),.marr(arr),.mrv(rv),.mawr(awr),.mwr(wr),.mbv(bv),
-    .mar(ar),.maw(aw),.mw(w),.mr(r),.mb(b),.icmd_ready('0),.icmd_error('0),.iwready('0),.iwerror('0),
+    .mar(ar),.maw(aw),.mw(w),.mr(r),.mb(b),.consume('0),.i_completed('0),.i_failed('0),.i_signals('0),.i_av('0),.i_a(unused_req),.i_rr('0),.i_pending_bytes('0),.i_wait(1'b0),
     .mem_req(mv),.mem_write(mw),.mem_bank(bank),.mem_stream(stream),.mem_row(row),.mem_data(data),
     .mem_q('0),.mem_err('0),.mem_ready(mr),.mem_ret(ret),.weight_wave,
     .p_ready(1'b0),.p_rvalid(1'b0),.p_r('0),.p_done('0),.p_error('0),
-    .inflight('0),.external_claim('0),.protect,.readable,.weight_enabled(1'b1),.q_enabled(1'b0),.qfb('0),.target_status('0),.event_status(events));
+    .inflight('0),.external_claim('0),.protect,.readable,.weight_enabled(1'b1),.q_enabled(1'b0),.qfb('0),.first_fault('0),.start_ready(1'b0),.prog_running(1'b0),.prog_done(1'b0),.prog_quiet(1'b1),.event_status(events));
   function automatic byte pat(int s,int n);return 8'(31*s+7*n+(n>>4));endfunction
   // Fixed delayed native acknowledgements; hold bank 4 to let the younger
   // context finish first. Never inject fabricated DDR data or a page event.

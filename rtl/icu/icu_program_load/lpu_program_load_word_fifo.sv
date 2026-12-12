@@ -9,7 +9,7 @@ module lpu_program_load_word_fifo #(
 	input logic [127:0] enqueue_data_i,
 	input logic [3:0] enqueue_strb_i,
 	input logic [1:0] enqueue_scope_i,
-	input logic [lpu_program_load_pkg::PROGRAM_TRANSFER_KEY_WIDTH-1:0]
+	input logic [lpu_program_load_pkg::PROGRAM_DESTINATION_WIDTH-1:0]
 		enqueue_destination_i,
 	input logic [16:0] enqueue_imem_address_i,
 	input logic enqueue_last_i,
@@ -19,7 +19,7 @@ module lpu_program_load_word_fifo #(
 	output logic [127:0] dequeue_data_o,
 	output logic [3:0] dequeue_strb_o,
 	output logic [1:0] dequeue_scope_o,
-	output logic [lpu_program_load_pkg::PROGRAM_TRANSFER_KEY_WIDTH-1:0]
+	output logic [lpu_program_load_pkg::PROGRAM_DESTINATION_WIDTH-1:0]
 		dequeue_destination_o,
 	output logic [16:0] dequeue_imem_address_o,
 	output logic dequeue_last_o,
@@ -29,7 +29,7 @@ module lpu_program_load_word_fifo #(
 	output logic full_o
 );
 	localparam integer WORD_RECORD_WIDTH = 128 + 4 + 2 +
-		lpu_program_load_pkg::PROGRAM_TRANSFER_KEY_WIDTH + 17 + 1;
+		lpu_program_load_pkg::PROGRAM_DESTINATION_WIDTH + 17 + 1;
 
 	logic [WORD_RECORD_WIDTH-1:0] enqueue_record;
 	logic [WORD_RECORD_WIDTH-1:0] dequeue_record;

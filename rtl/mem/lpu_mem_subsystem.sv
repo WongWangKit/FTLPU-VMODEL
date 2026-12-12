@@ -1,5 +1,4 @@
 module lpu_mem_subsystem #(
-    parameter bit PP=1,
     parameter int M=lpu_miu_cfg_pkg::MIU_AXI_PORTS,localparam int MC=lpu_miu_cfg_pkg::waves(M),IL=lpu_miu_cfg_pkg::reasm_per_hem(M),
 	parameter bit HAS_WRITETAP=0,
 	parameter integer PACKED_MEM_ROW_BITS = 13,
@@ -19,7 +18,10 @@ module lpu_mem_subsystem #(
     output wire [31:0] wt_foreign_cmd_o,
     output wire [3:0] wt_busy_o,wt_fault_o,
     input logic clk_i,
-    input lpu_miu_cfg_pkg::iport_t [IL-1:0] ib,output lpu_miu_cfg_pkg::iack_t [IL-1:0] back,
+    input logic program_reset_i,run_i,input logic [31:0] cycle_i,
+    input logic [103:0] bank_valid_i,output wire [103:0] bank_ready_o,
+    input lpu_program_load_pkg::record_t [IL*7-1:0] region_i,
+    input logic [104*32-1:0] mem_cycle_i,
     input wire [MC-1:0] miu_v,miu_w,miu_lease,
     input wire [MC-1:0][6:0] miu_bank,input wire [MC-1:0][4:0] miu_sr,
     input wire [MC-1:0][14:0] miu_row,input wire [MC-1:0][DMA_TILES*64-1:0] miu_payload,
@@ -38,7 +40,7 @@ module lpu_mem_subsystem #(
 	output logic frontends_ready_o,
 	output logic frontends_idle_o,
 	output logic execution_busy_o,
-	output logic frontend_fault_o,
+	output logic frontend_fault_o,output lpu_program_load_pkg::fault_t detail_o,
 	output logic [5:0] frontend_fault_code_o,
 
 	input logic [DMA_TILES*32-1:0] east_edge_valid_i,
@@ -67,38 +69,37 @@ module lpu_mem_subsystem #(
 	logic [QUEUE_COUNT*lpu_pkg::MEM_INSTRUCTION_WIDTH-1:0] execution_issue_instruction;
 	assign frontends_ready_o = &frontend_ready;
 	assign frontends_idle_o = (&frontend_idle);
-	assign frontend_fault_o = (|frontend_fault) || (|mem_fault_o);
+	always_comb begin detail_o='0;
+      for(int q=ACTIVE_BANKS-1;q>=0;q--)if(frontend_fault[q])
+        detail_o='{1'b1,PROGRAM_TARGET_MEM,8'(q),frontend_fault_code[q*6+:6]};
+    end
+    assign frontend_fault_o = (|frontend_fault) || (|mem_fault_o);
 	assign frontend_fault_code_o = (|mem_fault_o) ? 6'd3 :
 		(((|frontend_fault)) ? 6'd2 : 6'd0);
 	assign execution_issue_valid = local_issue_valid_o;
 	assign execution_issue_instruction = local_issue_instruction_o;
 
-    lpu_miu_cfg_pkg::iack_t [IL-1:0] ba[ACTIVE_BANKS];
-    always_comb begin back='0;for(int j=0;j<ACTIVE_BANKS;j++)back|=ba[j];end
-        generate
-        for(genvar q=0;q<ACTIVE_BANKS;q++)begin:gen_miu_bank
-          wire [48:0] op;wire live;
-          // Old bank work only. Tile 0 acts on issue; each further hop costs
-          // one or three edges, then one R1 edge for reads. Overlaps retain the latest tail.
-          localparam CW=$clog2(3*DMA_TILES+2);
-          logic [CW-1:0] remaining;
-          wire [CW-1:0] next_tail=CW'((op[30]?3:1)*(DMA_TILES-1)+
-                                      ((op[2:0] inside {lpu_pkg::MEM_READ,lpu_pkg::MEM_DIAGONAL_READ})?1:0));
-          always_ff @(posedge clk_i or negedge rst_ni)
-            if(!rst_ni)remaining<=0;
-            else if(local_issue_valid_o[q] && (remaining==0 || next_tail>=remaining-1'b1))remaining<=next_tail;
-            else if(remaining!=0)remaining<=remaining-1'b1;
-          lpu_miu_icu_target #(.LANES(IL),.KIND(0),.ID(q),.DEPTH(IMEM_DEPTH),.CTX(ACTIVE_CONTEXTS),
-                                .ROW_BITS(PACKED_MEM_ROW_BITS),.PP(PP)) target(
-            .clk_i,.rst_ni,.port(ib),.ack(ba[q]),.enable(!qctl_active_i[q]||qctl_scheduler_enable_i[q]),
-            .safe_edge(remaining==0),.issue_ready(execution_issue_ready[q]),.issue(local_issue_valid_o[q]),
-            .op,.stamp(local_issue_cycle_o[q*32+:32]),.running(live),.fault(frontend_fault[q]),.flip());
-          assign local_issue_instruction_o[q*32+:32]=op[31:0];
-          assign frontend_idle[q]=!live;assign frontend_ready[q]=1;assign frontend_fault_code[q*6+:6]=0;
+    generate
+        for(genvar q=0;q<ACTIVE_BANKS;q++)begin:gen_bank
+          wire record_t r=region_i[7*(q%IL)+q/16];
+          wire lr,pr;
+          assign bank_ready_o[q]=frontend_fault[q]||(r.prime?pr:lr);
+          lpu_mem_local_imem_frontend #(.IMEM_DEPTH(IMEM_DEPTH),.PACKED_MEM_ROW_BITS(PACKED_MEM_ROW_BITS),
+            .ACTIVE_CONTEXTS(ACTIVE_CONTEXTS)) target(.clk_i,.rst_ni,.program_reset_i,.clear_i(1'b0),
+            .load_valid_i(bank_valid_i[q]&&!r.prime),.load_ready_o(lr),
+            .load_imem_address_i(r.addr),.load_data_i(r.data),.load_strb_i(r.strb),.load_last_i(r.last),
+            .prime_valid_i(bank_valid_i[q]&&r.prime),.prime_ready_o(pr),
+            .run_i(run_i&&(!qctl_active_i[q]||qctl_scheduler_enable_i[q])),
+            .schedule_cycle_i(qctl_active_i[q]?mem_cycle_i[q*32+:32]:cycle_i),
+            .mem_issue_valid_o(local_issue_valid_o[q]),.mem_issue_ready_i(execution_issue_ready[q]),
+            .mem_issue_instruction_o(local_issue_instruction_o[q*32+:32]),.mem_issue_cycle_o(local_issue_cycle_o[q*32+:32]),
+            .physical_write_o(),.configured_o(),.frontend_ready_o(frontend_ready[q]),
+            .frontend_idle_o(frontend_idle[q]),.fault_o(frontend_fault[q]),.fault_code_o(frontend_fault_code[q*6+:6]));
         end
 		// Reduced physical profiles do not instantiate phantom instruction RAMs.
 		// Their global IDs remain reserved and Program Load rejects them above.
 		for(genvar q = ACTIVE_BANKS; q < QUEUE_COUNT; q++)begin : gen_inactive_bank
+            assign bank_ready_o[q]=0;
 			assign frontend_ready[q] = 1'b1;
 			assign frontend_idle[q] = 1'b1;
 			assign frontend_fault[q] = 1'b0;

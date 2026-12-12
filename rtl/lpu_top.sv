@@ -1,6 +1,5 @@
 module lpu_top #(
     parameter int MIU_AXI_PORTS=lpu_miu_cfg_pkg::MIU_AXI_PORTS,
-    parameter bit ENABLE_IMEM_PINGPONG=lpu_miu_cfg_pkg::ENABLE_IMEM_PINGPONG,
     parameter bit ENABLE_SOC_ARM_CTRL=lpu_miu_cfg_pkg::ENABLE_SOC_ARM_CTRL,
     localparam int M=MIU_AXI_PORTS, NI=lpu_miu_cfg_pkg::ni(M),ND=lpu_miu_cfg_pkg::nd(M), MW=lpu_miu_cfg_pkg::waves(M), NW=2*MW,
 	// 0 selects the native target depth. Explicit smaller simulation depths
@@ -172,38 +171,67 @@ module lpu_top #(
       .link_drained(peer_link_drained_i),
       .bank(pbank),.row(prow),.stream(pstream),.lane(plane));
     lpu_miu_cfg_pkg::qout_t mq;lpu_miu_cfg_pkg::qin_t qfb;
-    lpu_miu_cfg_pkg::iport_t [NI-1:0] ipins;
-    lpu_miu_cfg_pkg::iack_t [NI-1:0] iacks,hacks;
-    lpu_miu_cfg_pkg::iack_t [NI/2-1:0] vacks;
-    assign iacks=hacks | {{($bits(vacks)){1'b0}},vacks};
-    wire [NI-1:0] icr,ice,iwr,iwe,running_by_port;
-    wire [NI-1:0][11:0] target_sel;wire [NI-1:0][31:0] target_status;
-    assign program_running_o=|running_by_port;
-    for(genvar c=0;c<NI;c++)begin:g_iport
-      assign running_by_port[c]=iacks[c].executing;assign target_status[c]=iacks[c].status;
-      assign ipins[c]='{miu_imeta_o[c],miu_icmd_o[c],miu_iwrite_o[c],miu_ifail_o[c],miu_iaddr_o[c],miu_icount_o[c],miu_iwords_o[c],target_sel[c]};
-      assign icr[c]=!iacks[c].hit||iacks[c].ready;
-      assign ice[c]=!iacks[c].hit||iacks[c].err;
-      assign iwr[c]=!iacks[c].hit||iacks[c].wready;
-      assign iwe[c]=!iacks[c].hit||iacks[c].werr;
+    import lpu_program_load_pkg::*;
+    localparam int IL=NI/2;
+    wire [NI-1:0] cmd_valid,cmd_bad,consume,i_completed,i_failed,i_av,i_ar,i_rv,i_rr;
+    lpu_miu_cfg_pkg::rd_req_t i_a[NI];lpu_miu_cfg_pkg::rd_rsp_t i_r[NI];
+    wire [NI-1:0][63:0] i_signals;
+    wire [NI-1:0] rec_valid,rec_ready,chain_idle,route_fault,outer_valid,outer_ready;
+    wire [IL-1:0] vx_valid,vx_ready;
+    record_t [NI-1:0] records,outer;record_t [IL-1:0] vx;record_t [7*NI-1:0] region;
+    wire [207:0] bank_valid,bank_ready;
+    wire prog_start,prog_reset,rings_idle,load_complete,prog_quiet,i_wait,start_ready,exec_ready,exec_idle,drained,started,ctrl_fault;
+    wire [31:0] i_pending_bytes,schedule_cycle;
+    logic prog_done;fault_t first_fault,sink_fault,half_detail[2];wire [7:0] vx_bad;
+    // Execution failures may be shared by several queues. Never invent a
+    // descriptor identity for such a fault. The per-FU outputs give the detail.
+    wire runtime_error=(|mem_fault_o)||(|mxm_fault_o)||(|sxm_fault_o)||vxm_fault_o||
+                       (|stream_conflict_o)||qctl_fault_o;
+    always_comb begin
+      sink_fault=half_detail[1];if(half_detail[0].valid)sink_fault=half_detail[0];
+      for(int q=7;q>=0;q--)if(vx_bad[q])sink_fault='{1'b1,PROGRAM_TARGET_VXM,8'(q),PROGRAM_FAULT_COMMIT};
+      if(!sink_fault.valid && started && !prog_done && runtime_error)
+        sink_fault='{1'b1,PROGRAM_TARGET_RESERVED,8'hff,PROGRAM_FAULT_EXECUTION};
+    end
+    assign start_ready=load_complete&&exec_ready;
+    always_ff @(posedge clk_i or negedge rst_ni)
+      if(!rst_ni)prog_done<=0;else if(prog_reset)prog_done<=0;
+      else if(program_running_o&&exec_idle&&drained&&!ctrl_fault&&!runtime_error)prog_done<=1;
+    lpu_program_load_system #(.M(M),.F(ACTIVE_MEM_COLUMNS),.MXMS(PROGRAM_MXMS_PER_HEMISPHERE),
+      .VECTOR(ENABLE_SXM_VXM_EXECUTION),.MEM_DEPTH(PROGRAM_MEM_IMEM_DEPTH),.MXM_DEPTH(PROGRAM_MXM_IMEM_DEPTH),
+      .SXM_DEPTH(PROGRAM_SXM_IMEM_DEPTH),.VXM_DEPTH(PROGRAM_VXM_IMEM_DEPTH)) u_program_load(
+      .clk_i,.rst_ni,.clear_i(prog_reset),.cmd_valid,.cmd_bad,.cmd(miu_imeta_o),.consume,.completed(i_completed),.failed(i_failed),
+      .events(miu_events_o),.signal_evt(i_signals),.av(i_av),.ar(i_ar),.a(i_a),.rv(i_rv),.rr(i_rr),.r(i_r),
+      .valid_o(rec_valid),.ready_i(rec_ready),.rec_o(records),.sink_fault,.chain_idle,.route_fault,.rings_idle,
+      .i_pending_bytes_o(i_pending_bytes),.i_wait_o(i_wait),.program_load_complete_o(load_complete),
+      .quiescent_o(prog_quiet),.first_fault_o(first_fault));
+    lpu_program_distribute_system #(.M(M),.F(ACTIVE_MEM_COLUMNS),.MXMS(PROGRAM_MXMS_PER_HEMISPHERE),.VECTOR(ENABLE_SXM_VXM_EXECUTION))
+      u_program_distribute(.clk_i,.rst_ni,.clear_i(prog_reset),.valid_i(rec_valid),.ready_o(rec_ready),.rec_i(records),
+      .bank_valid_o(bank_valid),.bank_ready_i(bank_ready),.region_o(region),.outer_valid_o(outer_valid),.outer_ready_i(outer_ready),
+      .outer_o(outer),.vx_valid_o(vx_valid),.vx_ready_i(vx_ready),.vx_o(vx),.idle_o(chain_idle),.fault_o(route_fault));
+    // Debug taps observe accepted records, never drive the program path.
+    assign miu_icmd_o=consume;assign miu_ifail_o=i_failed;
+    for(genvar l=0;l<NI;l++)begin
+      assign miu_iwrite_o[l]=rec_valid[l]&&rec_ready[l]&&!records[l].prime;
+      assign miu_iwords_o[l]={128'b0,records[l].data};assign miu_iaddr_o[l]=records[l].addr;
+      assign miu_icount_o[l]=2'(miu_iwrite_o[l]);
     end
     lpu_miu_dma_planes #(.M(M),.T(T),.F(ACTIVE_MEM_COLUMNS),.ROWS(NATIVE_MEM_ROWS),.RT(DMA_RT),.Q(DMA_Q),
-      .ARM(ENABLE_SOC_ARM_CTRL),.PP(ENABLE_IMEM_PINGPONG)) u_miu_planes(
+      .ARM(ENABLE_SOC_ARM_CTRL)) u_miu_planes(
       .clk_i,.rst_ni,.awvalid(miu_ctrl_i.av),.wvalid(miu_ctrl_i.wv),.bready(miu_ctrl_i.br),
       .arvalid(miu_ctrl_i.rv),.rready(miu_ctrl_i.rr),.awaddr(miu_ctrl_i.wa),.araddr(miu_ctrl_i.ra),
       .wdata(miu_ctrl_i.data),.wstrb(miu_ctrl_i.strb),.awready(miu_ctrl_o.ar),.wready(miu_ctrl_o.wr),
       .bvalid(miu_ctrl_o.bv),.arready(miu_ctrl_o.rar),.rvalid(miu_ctrl_o.rv),
       .bresp(miu_ctrl_o.b),.rresp(miu_ctrl_o.r),.rdata(miu_ctrl_o.data),
       .marv(mav),.mrr,.mawv,.mwv,.mbr,.isolated(miu_isolated_o),.marr,.mrv,.mawr,.mwr,.mbv,.mar,.maw,.mw,.mr,.mb,
-      .icmd(miu_icmd_o),.iwvalid(miu_iwrite_o),.ifail(miu_ifail_o),.imeta(miu_imeta_o),
-      .icmd_ready(icr),.icmd_error(ice),.iwready(iwr),.iwerror(iwe),
-      .iwaddr(miu_iaddr_o),.iwcount(miu_icount_o),.iwords(miu_iwords_o),
+      .cmd_valid,.cmd_bad,.cmd(miu_imeta_o),.consume,.i_completed,.i_failed,.i_signals,.i_av,.i_ar,.i_a,.i_rv,.i_rr,.i_r,
+      .i_pending_bytes,.i_wait,.first_fault,.start_ready,.prog_running(program_running_o),.prog_done,.prog_quiet,.prog_start,.prog_reset,.rings_idle,
       .mem_req(mreq),.mem_write(mwrite),.mem_bank(mbank),.mem_stream(mstream),.mem_row(mrow),
       .mem_data(mdin),.mem_q(mdout),.mem_ready(mready),.mem_ret(mret),.mem_err(merr),
       .p_req(miu_p_req_o),.p_ready(miu_p_ready_i),.p_addr(miu_p_addr_o),.p_rvalid(miu_p_rvalid_i),.p_r(miu_p_rsp_i),
       .p_rready(miu_p_rready_o),.p_valid(miu_p_valid_o),.p_desc(miu_p_desc_o),.p_done(p_retired),
       .p_error(p_failed),.inflight(minflight),.external_claim(mforeign),.protect(mprotect),.readable(mreadable),.weight_wave,.weight_enabled((ENABLE_STATIC_WEIGHTS||ENABLE_SOC_ARM_CTRL)),
-      .inspect(target_sel),.target_status,.irq(miu_irq_o),.q_enabled(ENABLE_QCTL),.qfb,.qctl(mq),.event_status(miu_events_o));
+      .irq(miu_irq_o),.q_enabled(ENABLE_QCTL),.qfb,.qctl(mq),.event_status(miu_events_o));
     lpu_peer_subsystem #(.RING_ONLY(1),.ENABLE_PEER(ENABLE_PEER),.T(T),.W(W),.NATIVE_MEM_ROWS(NATIVE_MEM_ROWS),
       .ACTIVE_MEM_COLUMNS(ACTIVE_MEM_COLUMNS)) u_peer_subsystem(
       .clk_i,.rst_ni,.permit(ppermit),.peer_cmd_valid_i(pissue),.peer_send_i(psend),.peer_hem_i(phem),
@@ -223,6 +251,15 @@ module lpu_top #(
     wire [QCTL_QUEUE_COUNT*32-1:0] qctl_queue_cycle;
     assign stream_conflict_o=half_conflict | {2{vxm_stream_conflict}};
 
+    lpu_execution_control #(.ENABLE_QCTL(ENABLE_QCTL)) execution(
+      .clk_i,.rst_ni,.program_reset_i(prog_reset),.segment_retired_i(prog_done||ctrl_fault),.program_start_i(prog_start&&load_complete),
+      .half_ready,.half_idle,.half_busy,.half_frontend_fault,.half_route_error('0),.half_relay_fault({2{|route_fault}}),
+      .half_mem_program_error({2{first_fault.valid}}),.commit_valid_q('0),
+      .external_edge_valid((|mem_east_edge_valid_o)||(|mem_west_edge_valid_o)||(|vxm_to_mem_east_valid)),
+      .raw_ready,.raw_idle,.raw_fault(raw_fault||vxm_fault_o),.vxm_busy,.compat_ready(1'b1),.compat_idle(1'b1),
+      .compat_fault(1'b0),.qctl_all_primed(qctl_all_primed||!(|qctl_queue_active_o)),.qctl_all_done(qctl_all_done||!(|qctl_queue_active_o)),.qctl_fault_o,.program_start_ready_o(exec_ready),
+      .all_frontends_ready_o(),.all_frontends_idle_o(exec_idle),.execution_drained_o(drained),.started_o(started),
+      .execution_run(program_running_o),.datapath_enabled_q(),.frontend_fault_o(ctrl_fault),.frontend_fault_code_o(),.schedule_cycle_o(schedule_cycle));
     for(genvar h=0;h<2;h++) begin : gen_hemisphere
         // Each MXM class has four global slots, two per side (unused slots stay reserved).
         wire [9:0] half_mxm_active,half_mxm_enable;
@@ -237,7 +274,7 @@ module lpu_top #(
                 assign {half_mxm_active[k],half_mxm_enable[k],half_mxm_cycle[32*k+:32]}='0;
             end
         end
-        lpu_hemisphere #(.PP(ENABLE_IMEM_PINGPONG),.M(M),.H(h), .DMA_TILES(T), .PACKED_MEM_ROW_BITS(PACKED_MEM_ROW_BITS),
+        lpu_hemisphere #(.M(M),.H(h), .DMA_TILES(T), .PACKED_MEM_ROW_BITS(PACKED_MEM_ROW_BITS),
             .MEM_IMEM_DEPTH(PROGRAM_MEM_IMEM_DEPTH),.MXM_IMEM_DEPTH(PROGRAM_MXM_IMEM_DEPTH),
             .SXM_IMEM_DEPTH(PROGRAM_SXM_IMEM_DEPTH),.MEM_DEPTH_ROWS(NATIVE_MEM_ROWS),
             .ACTIVE_CONTEXTS(PROGRAM_ACTIVE_CONTEXTS),.ACTIVE_MEM_COLUMNS(ACTIVE_MEM_COLUMNS),
@@ -246,7 +283,9 @@ module lpu_top #(
             .clk_i,
             .rst_ni,
             .peer_req_i(peer_req && peer_hem==h),
-            .ib(ipins[h*(NI/2)+:NI/2]),.back(hacks[h*(NI/2)+:NI/2]),
+            .program_reset_i(prog_reset),.run_i(program_running_o),.cycle_i(schedule_cycle),
+            .bank_valid_i(bank_valid[h*104+:104]),.bank_ready_o(bank_ready[h*104+:104]),.region_i(region[h*IL*7+:IL*7]),
+            .detail_o(half_detail[h]),.outer_i(outer[h*IL+:IL]),.outer_valid_i(outer_valid[h*IL+:IL]),.outer_ready_o(outer_ready[h*IL+:IL]),
             .miu_v(mreq[h*MW+:MW]),.miu_w(mwrite[h*MW+:MW]),.miu_lease(mlease[h*MW+:MW]),
             .miu_bank(mbank[h*MW+:MW]),.miu_sr(mstream[h*MW+:MW]),.miu_row(mrow[h*MW+:MW]),
             .miu_payload(mdin[h*MW+:MW]),.miu_value(mdout[h*MW+:MW]),
@@ -380,19 +419,15 @@ module lpu_top #(
         end
 
     generate if (ENABLE_SXM_VXM_EXECUTION) begin : gen_vxm_execution
-    wire vvalid,vprime,vlast,vrun,vclear;wire [2:0] vq;wire [16:0] va;wire [95:0] vd;wire [31:0] vcycle;
-    wire [7:0] vclear_queue;
-    lpu_miu_local_program #(.LANES(NI/2),.DEPTH(PROGRAM_VXM_IMEM_DEPTH),.VXM(1)) program_port(
-      .clk_i,.rst_ni,.port(ipins[NI/2-1:0]),.ack(vacks),.valid(vvalid),.prime(vprime),.last(vlast),
-      .queue_id(vq),.addr(va),.data(vd),.sink_ready(raw_sink_ready),.prefix_ready(raw_ready),
-      .drained(raw_idle),.fault(vxm_fault_o),.run(vrun),.clear(vclear),.clear_queue(vclear_queue),.cycle(vcycle));
-    lpu_vxm_subsystem #(.TILES(T),.IMEM_DEPTH(PROGRAM_VXM_IMEM_DEPTH)) u_vxm_subsystem (
-        .clk_i,.rst_ni,.program_reset_i(1'b0),.frontend_clear_i(vclear),.clear_queue_i(vclear_queue),.run_i(vrun),.schedule_cycle_i(vcycle),
+    wire [IL-1:0] prime,last;wire [IL-1:0][12:0] dest;wire [IL-1:0][16:0] addr;
+    wire [IL-1:0][127:0] data;wire [IL-1:0][3:0] strb;
+    for(genvar l=0;l<IL;l++)assign {prime[l],dest[l],addr[l],strb[l],last[l],data[l]}=vx[l];
+    lpu_vxm_subsystem #(.IL(IL),.TILES(T),.IMEM_DEPTH(PROGRAM_VXM_IMEM_DEPTH)) u_vxm_subsystem (
+        .clk_i,.rst_ni,.program_reset_i(prog_reset),.frontend_clear_i(1'b0),.clear_queue_i('0),.run_i(program_running_o),.schedule_cycle_i(schedule_cycle),
         .lut_config_valid_i,.lut_config_bank_i,.lut_config_input_min_i,.lut_config_segment_width_i,.lut_write_valid_i,.lut_write_bank_i,.lut_write_address_i,.lut_write_k_i,.lut_write_b_i,.lut_write_log_i,
-        .program_valid_i(vvalid),.program_ready_o(raw_sink_ready),.program_control_i(vprime),
-        .program_destination_i({1'b0,lpu_program_load_pkg::PROGRAM_TARGET_VXM,5'b0,vq}),.program_address_i(va),
-        .program_data_i({32'b0,vd}),.program_strb_i(4'b0111),.program_last_i(vlast),
-        .program_error_o(raw_fault),.frontend_ready_o(raw_ready),.frontend_idle_o(raw_idle),.done_o(),.busy_o(vxm_busy),
+        .program_valid_i(vx_valid),.program_ready_o(vx_ready),.program_control_i(prime),
+        .program_destination_i(dest),.program_address_i(addr),.program_data_i(data),.program_strb_i(strb),.program_last_i(last),
+        .program_error_o(raw_fault),.queue_fault_o(vx_bad),.frontend_ready_o(raw_ready),.frontend_idle_o(raw_idle),.done_o(),.busy_o(vxm_busy),
         .west_from_mem_valid_i(mem_to_vxm_west_valid),
         .west_from_mem_data_i(mem_to_vxm_west_data),
         .external_east_valid_i(mem_east_edge_valid_i),
@@ -403,7 +438,7 @@ module lpu_top #(
         .conflict_o(vxm_stream_conflict)
     );
     end else begin : gen_vxm_passive
-        assign vacks='0;
+        assign vx_ready='0;assign vx_bad=0;
         assign vxm_busy=0;assign raw_sink_ready=0;assign raw_fault=0;assign raw_ready=1;assign raw_idle=1;
         // MEM/MXM-only build: keep the real VXM boundary routing, with
         // no VXM consumer/producer. No issue queue or ALUs are synthesized.

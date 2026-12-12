@@ -1,5 +1,7 @@
 # MIU 唯一产品通路切换（2026-12-09）
 
+> 这是上一轮切换的历史记录。本文提到的单 AXI 单元清单和异步 I-plane 入口不再是现行产品接口；当前入口、用例和结果见 [B-Parallel 集成报告](../../docs/B_PARALLEL_MIU_INTEGRATION.md)。
+
 正式树 `C:\Users\huazh\Desktop\LPU\lpu_src\FTLPU-VMODEL`，分支 `main`，起点 `ef00bda18403b7169b0a7ea2236f09b5f1fafc05`。本文区分现行产品、独立模块测试和历史用例。运行目录在 D 盘，本轮不暂存、不提交、不推送。原有 SXM Macro 前端的未提交修改与这次接线共同组成被验证的工作树，不能只取 HEAD 重跑。
 
 ## 接口及启动契约

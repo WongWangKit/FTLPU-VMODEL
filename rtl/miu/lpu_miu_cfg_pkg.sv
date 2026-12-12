@@ -1,7 +1,6 @@
 package lpu_miu_cfg_pkg;
   parameter int MIU_AXI_PORTS = 6;
   parameter int WAVE_MAX_STREAMS_PER_HEM = 10;
-  parameter bit ENABLE_IMEM_PINGPONG = 1;
   parameter bit ENABLE_SOC_ARM_CTRL = 0;
   parameter int MIU_MAX_BURST_BEATS = 32;
   parameter int MIU_TARGET_BDP_CYCLES = 64;
@@ -89,16 +88,12 @@ package lpu_miu_cfg_pkg;
     logic [63:0] addr; logic [7:0] queue_id; logic [3:0] kind;
     logic fmt128,hem,slot; logic [7:0] opcode;
   } i_desc_t;
-  typedef struct packed { i_desc_t d; logic cmd,wr,abort_slot;logic [16:0] wa;
-    logic [1:0] wc;logic [255:0] wd;logic [11:0] inspect;} iport_t;
-  typedef struct packed {logic hit,ready,err,wready,werr,executing;logic [31:0] status;} iack_t;
   typedef struct packed {logic [227:0] mask;logic [63:0] gen;logic [31:0] tag;
     logic event_v,load_mode,run,clear_epoch,pv,lv;logic [7:0] queue_id;
     logic [8:0] base_idx,word_addr;logic [4:0] count;logic [95:0] word_data;} qout_t;
   typedef struct packed {logic [227:0] active;logic er,pr,lr,receipt,primed,done,fault;
     logic [63:0] generation,edge_stamp;logic [31:0] tag;} qin_t;
-  typedef enum logic [7:0] {LOAD_IMEM,SEAL_SLOT,PRIME_SLOT,WAIT_EVENT,
-                            SIGNAL_EVENT,ARM_SLOT_SWAP} i_op_t;
+  typedef enum logic [7:0] {LOAD_IMEM=0,WAIT_EVENT=3,SIGNAL_EVENT=4,END_PROGRAM=5} i_op_t;
   typedef struct packed {
     logic [159:0] reserved; logic [7:0] signal_id,dep_id;logic [31:0] count;
     logic [2:0] lane;logic [4:0] stream;logic [15:0] row;

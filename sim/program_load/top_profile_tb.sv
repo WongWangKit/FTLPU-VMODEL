@@ -1,15 +1,16 @@
 `timescale 1ns/1ps
 // Geometry and bridge routing only. No program, START or forced internal nets.
-module top_profile_tb;
+module top_profile_tb #(parameter int M=6,T=2);
   import lpu_pkg::*;
-  localparam T=2, N=2*T*32;
+  localparam N=2*T*32;
   logic clk=0, rst_n=0;
   always #5 clk=~clk;
   logic [N-1:0] ev='0;
   logic [N*64-1:0] ed='0;
-  lpu_top #(.T(T),.ACTIVE_MEM_COLUMNS(4),.MEM_DEPTH_ROWS(32),
+  lpu_miu_cfg_pkg::mc_in_t pins[M];for(genvar p=0;p<M;p++)assign pins[p]='0;
+  lpu_top #(.MIU_AXI_PORTS(M),.T(T),.ACTIVE_MEM_COLUMNS(4),.MEM_DEPTH_ROWS(32),
             .PROGRAM_MEM_IMEM_DEPTH(16),.PROGRAM_MXM_IMEM_DEPTH(16)) dut
-    (.clk_i(clk),.rst_ni(rst_n),.program_reset_i(1'b0),
+    (.clk_i(clk),.rst_ni(rst_n),.miu_ctrl_i('0),.miu_axi_i(pins),
      .mem_east_edge_valid_i(ev),.mem_east_edge_data_i(ed),
      .mem_west_edge_valid_i('0),.mem_west_edge_data_i('0));
   `define CL dut
@@ -19,8 +20,8 @@ module top_profile_tb;
         2*mem_slices_per_side_for_tiles(20)*GROQ_BANKS_PER_SLICE*
         bank_rows_for_tiles(20)*vector_bytes_for_tiles(20)!=220*1024*1024)
       $fatal(1,"paper geometry");
-    if (dut.DMA_VECTOR_BYTES!=16 || $bits(dut.m_axi_rdata_i)!=128 ||
-        $bits(dut.mem_east_edge_data_i)!=N*64 || dut.PROGRAM_MXMS_PER_HEMISPHERE!=1 ||
+    if (dut.DMA_VECTOR_BYTES!=8*T || $bits(dut.miu_axi_i[0].r.data)!=256 || $size(dut.miu_axi_i)!=M ||
+        $bits(dut.mem_east_edge_data_i)!=N*64 || dut.PROGRAM_MXMS_PER_HEMISPHERE!=mxms_per_hemisphere(T) ||
         `CL.gen_vxm_execution.u_vxm_subsystem.u_execution.u_control.TILES!=T ||
         `H1.gen_sxm_execution.u_sxm_subsystem.u_execution.T!=T ||
         `H1.gen_mxm[0].g_native.u_execution.u_core.ROWS!=T ||
@@ -51,17 +52,17 @@ module top_profile_tb;
       repeat(32) begin
         #1;
         if (|dut.gen_hemisphere[1].u_half.u_mem_subsystem.u_native_mem.state_valid_o) begin
-          if(dut.half_busy!==2'b10 || dut.endpoint_execution_drained!==1'b0)
+          if(dut.half_busy!==2'b10 || dut.drained!==1'b0)
             $fatal(1,"west SR still holds a token with east idle; early global drain");
           observed++;
         end
         @(negedge clk);
       end
-      if(!observed || dut.endpoint_execution_drained!==1'b1)
+      if(!observed || dut.drained!==1'b1)
         $fatal(1,"west SR was not observed, or failed to drain");
       $display("WEST_TAIL east idle; west internal SR occupied for %0d sampled cycles",observed);
     end
-    $display("PASS T=2 native dimensions, both last-tile SRF inputs, T=20 paper capacity");
+    $display("PASS M=%0d T=%0d native dimensions, both last-tile SRF inputs, T=20 paper capacity",M,T);
     $finish;
   end
   `undef H1

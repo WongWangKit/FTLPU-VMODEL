@@ -1,151 +1,60 @@
-module lpu_icu_static_event_buffer #(
-	parameter integer QUEUE_COUNT = lpu_qctl_pkg::QCTL_QUEUE_COUNT,
-	parameter integer EVENT_DEPTH = 8,
-	parameter integer TAG_WIDTH = lpu_qctl_pkg::QCTL_OPERAND_WIDTH,
-	parameter integer EVENT_COUNT_WIDTH = $clog2(EVENT_DEPTH + 1),
-	parameter integer EVENT_INDEX_WIDTH = EVENT_DEPTH <= 1 ? 1 : $clog2(EVENT_DEPTH)
-) (
-	input logic clk_i,
-	input logic rst_ni,
-	input logic clear_i,
-	input logic event_in_valid_i,
-	output logic event_in_ready_o,
-	input logic [TAG_WIDTH-1:0] event_in_tag_i,
-	input logic [QUEUE_COUNT-1:0] event_in_target_mask_i,
-	input logic [QUEUE_COUNT-1:0] event_wait_i,
-	input logic [QUEUE_COUNT-1:0] event_consume_i,
-	output logic [QUEUE_COUNT-1:0] event_valid_o,
-	output logic [TAG_WIDTH-1:0] event_tag_o,
-	output logic fault_o,
-	output logic [3:0] fault_code_o
+// DEV oldest waiting-target selection, extended with epoch ownership and atomic phases.
+// Entries stay in admission order. A phase receipt occupies its original slot until acknowledged.
+module lpu_qctl_event_buffer #(parameter integer N=2, DEPTH=8, G=64) (
+ input logic clk_i,rst_ni,clear_i,input logic [G-1:0] generation_i,
+ input logic event_valid_i,output logic event_ready_o,input logic [31:0] event_tag_i,
+ input logic [G-1:0] event_generation_i,input logic [N-1:0] event_mask_i,input logic event_phase_i,
+ input logic [N-1:0] active_i,wait_i,input logic [N*32-1:0] wait_tag_i,
+ output logic [N-1:0] fire_o,
+ output logic receipt_valid_o,input logic receipt_ready_i,output logic [31:0] receipt_tag_o,
+ output logic [G-1:0] receipt_generation_o,output logic [63:0] receipt_cycle_o,output logic idle_o,fault_o
 );
-	localparam logic [3:0] FAULT_NONE = 4'd0;
-	localparam logic [3:0] FAULT_EMPTY_TARGET = 4'd1;
-	localparam logic [3:0] FAULT_CONSUME_PROTOCOL = 4'd2;
-
-	logic [EVENT_COUNT_WIDTH-1:0] event_count_q;
-	logic [TAG_WIDTH-1:0] event_tag_q [0:EVENT_DEPTH-1];
-	logic [QUEUE_COUNT-1:0] event_pending_q [0:EVENT_DEPTH-1];
-	logic selected_found_w;
-	logic [EVENT_INDEX_WIDTH-1:0] selected_index_w;
-	logic [QUEUE_COUNT-1:0] selected_visible_mask_w;
-	logic [QUEUE_COUNT-1:0] selected_consume_mask_w;
-	logic [QUEUE_COUNT-1:0] selected_pending_after_consume_w;
-	logic selected_retire_w;
-	logic event_fire_w;
-	logic event_store_w;
-	logic consume_protocol_error_w;
-	logic [EVENT_COUNT_WIDTH-1:0] compact_count_w;
-	logic [TAG_WIDTH-1:0] event_tag_d [0:EVENT_DEPTH-1];
-	logic [QUEUE_COUNT-1:0] event_pending_d [0:EVENT_DEPTH-1];
-	logic fault_q;
-	logic [3:0] fault_code_q;
-
-	assign event_valid_o = selected_visible_mask_w;
-	assign event_tag_o = selected_found_w ? event_tag_q[selected_index_w] : '0;
-	assign selected_consume_mask_w = event_consume_i & selected_visible_mask_w;
-	assign selected_pending_after_consume_w = selected_found_w ?
-		(event_pending_q[selected_index_w] & ~selected_consume_mask_w) : '0;
-	assign selected_retire_w = selected_found_w && (selected_consume_mask_w != '0) &&
-		(selected_pending_after_consume_w == '0);
-	assign event_in_ready_o = (event_count_q < EVENT_DEPTH) || selected_retire_w;
-	assign event_fire_w = event_in_valid_i && event_in_ready_o;
-	assign event_store_w = event_fire_w && (event_in_target_mask_i != '0);
-	assign consume_protocol_error_w = |(event_consume_i & ~selected_visible_mask_w);
-	assign fault_o = fault_q;
-	assign fault_code_o = fault_code_q;
-
-	// Select the oldest buffered event that has at least one pending Controller
-	// currently waiting. Compact storage preserves repeated same-TAG order.
-	always_comb begin
-		selected_found_w = 1'b0;
-		selected_index_w = '0;
-		selected_visible_mask_w = '0;
-		for(integer slot = 0; slot < EVENT_DEPTH; slot++)begin
-			if(!selected_found_w && (slot < event_count_q) &&
-				|(event_pending_q[slot] & event_wait_i))begin
-				selected_found_w = 1'b1;
-				selected_index_w = slot[EVENT_INDEX_WIDTH-1:0];
-				selected_visible_mask_w = event_pending_q[slot] & event_wait_i;
-			end
-		end
-	end
-
-	// Apply independent consumer acknowledgements, compact a retired entry, and
-	// append a newly accepted event without merging repeated TAG values.
-	always_comb begin
-		compact_count_w = '0;
-		for(integer slot = 0; slot < EVENT_DEPTH; slot++)begin
-			event_tag_d[slot] = '0;
-			event_pending_d[slot] = '0;
-		end
-		for(integer slot = 0; slot < EVENT_DEPTH; slot++)begin
-			if(slot < event_count_q)begin
-				if(selected_found_w && (slot == selected_index_w))begin
-					if(!selected_retire_w)begin
-						event_tag_d[compact_count_w] = event_tag_q[slot];
-						event_pending_d[compact_count_w] = selected_pending_after_consume_w;
-						compact_count_w = compact_count_w + 1'b1;
-					end
-				end
-				else begin
-					event_tag_d[compact_count_w] = event_tag_q[slot];
-					event_pending_d[compact_count_w] = event_pending_q[slot];
-					compact_count_w = compact_count_w + 1'b1;
-				end
-			end
-		end
-		if(event_store_w)begin
-			event_tag_d[compact_count_w] = event_in_tag_i;
-			event_pending_d[compact_count_w] = event_in_target_mask_i;
-			compact_count_w = compact_count_w + 1'b1;
-		end
-	end
-
-	// Event entries are ordered records; only the pending consumer mask changes
-	// in place before the entry is removed after its final acknowledgement.
-	always_ff @(posedge clk_i or negedge rst_ni) begin
-		if(!rst_ni)begin
-			event_count_q <= '0;
-			for(integer slot = 0; slot < EVENT_DEPTH; slot++)begin
-				event_tag_q[slot] <= '0;
-				event_pending_q[slot] <= '0;
-			end
-		end
-		else if(clear_i)begin
-			event_count_q <= '0;
-			for(integer slot = 0; slot < EVENT_DEPTH; slot++)begin
-				event_tag_q[slot] <= '0;
-				event_pending_q[slot] <= '0;
-			end
-		end
-		else begin
-			event_count_q <= compact_count_w;
-			for(integer slot = 0; slot < EVENT_DEPTH; slot++)begin
-				event_tag_q[slot] <= event_tag_d[slot];
-				event_pending_q[slot] <= event_pending_d[slot];
-			end
-		end
-	end
-
-	// Empty target masks and acknowledgements outside the selected event are
-	// sticky protocol errors; the offending empty event is consumed but not stored.
-	always_ff @(posedge clk_i or negedge rst_ni) begin
-		if(!rst_ni)begin
-			fault_q <= 1'b0;
-			fault_code_q <= FAULT_NONE;
-		end
-		else if(clear_i)begin
-			fault_q <= 1'b0;
-			fault_code_q <= FAULT_NONE;
-		end
-		else if(!fault_q && event_fire_w && (event_in_target_mask_i == '0))begin
-			fault_q <= 1'b1;
-			fault_code_q <= FAULT_EMPTY_TARGET;
-		end
-		else if(!fault_q && consume_protocol_error_w)begin
-			fault_q <= 1'b1;
-			fault_code_q <= FAULT_CONSUME_PROTOCOL;
-		end
-	end
+ typedef struct packed {logic [N-1:0] pending;logic [31:0] tag;logic phase,receipt;logic [63:0] edge_no;} entry_t;
+ entry_t slots[DEPTH],next_slots[DEPTH];logic [$clog2(DEPTH+1)-1:0] count, count_d;
+ integer sel,rec;logic [N-1:0] tag_hit;logic [63:0] wall;logic input_fault;
+ always_comb begin
+   sel=-1;rec=-1;tag_hit='0;fire_o='0;receipt_tag_o='0;receipt_cycle_o='0;
+   for(int i=0;i<DEPTH;i++)if(i<count)begin
+     if(sel<0 && |(slots[i].pending & wait_i))sel=i;
+     if(slots[i].receipt)begin
+       if(rec<0)rec=i;else if(slots[i].edge_no<slots[rec].edge_no)rec=i;
+     end
+   end
+   if(sel>=0 && !fault_o && !clear_i)begin
+     for(int q=0;q<N;q++)tag_hit[q]=slots[sel].pending[q] && wait_i[q] && (wait_tag_i[q*32+:32]==slots[sel].tag);
+     if(!slots[sel].phase || tag_hit==slots[sel].pending) fire_o=tag_hit;
+   end
+   if(rec>=0)begin receipt_tag_o=slots[rec].tag;receipt_cycle_o=slots[rec].edge_no;end
+ end
+ assign idle_o=count==0;
+ assign receipt_valid_o=rec>=0 && !clear_i && !fault_o;
+ assign receipt_generation_o=generation_i;
+ assign event_ready_o=rst_ni && !clear_i && !fault_o && (event_generation_i<generation_i || count<DEPTH);
+ assign input_fault=event_valid_i && event_ready_o && (event_mask_i=='0 || event_generation_i>generation_i || generation_i=='0 ||
+      (event_generation_i==generation_i && |(event_mask_i & ~active_i)));
+ always_comb begin
+   count_d='0;for(int i=0;i<DEPTH;i++)next_slots[i]='0;
+   for(int i=0;i<DEPTH;i++)if(i<count)begin
+     entry_t v;v=slots[i];
+     if(i==sel && |fire_o)begin
+       v.pending=v.pending & ~fire_o;
+       if(v.pending=='0 && v.phase)begin v.receipt=1;v.edge_no=wall;end
+     end
+     if((|v.pending || v.receipt) && !(i==rec && receipt_valid_o && receipt_ready_i))begin
+       next_slots[count_d]=v;count_d=count_d+1'b1;
+     end
+   end
+   if(event_valid_i && event_ready_o && !input_fault && event_generation_i==generation_i)begin
+     next_slots[count_d]={event_mask_i,event_tag_i,event_phase_i,1'b0,64'b0};count_d=count_d+1'b1;
+   end
+ end
+ always_ff @(posedge clk_i or negedge rst_ni)begin
+   if(!rst_ni)begin count<='0;fault_o<=0;wall<=0;for(int i=0;i<DEPTH;i++)slots[i]<='0;end
+   else begin
+     wall<=wall+1'b1;
+     if(clear_i)begin count<='0;fault_o<=0;end
+     else begin count<=count_d;if(input_fault)fault_o<=1;for(int i=0;i<DEPTH;i++)slots[i]<=next_slots[i];end
+   end
+ end
 endmodule
+

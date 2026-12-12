@@ -1,13 +1,13 @@
 """Pinned Program Load regression; run with Python in WSL/Linux.
 
-python3 sim/program_load/run.py --out /absolute/path --stage transport
+python3 sim/program_load/run.py --out /absolute/path --stage relay
 Each output directory is new; logs and source hashes are retained.
 """
 import argparse, hashlib, json, os, subprocess, time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
 p=argparse.ArgumentParser();p.add_argument('--out',type=Path,required=True)
-p.add_argument('--stage',choices=['transport','system','qctl','frontends','mem_native','mem_subsystem','axi_read','epoch','prime_window'],default='transport')
+p.add_argument('--stage',choices=['relay','system','qctl','frontends','mem_native','mem_subsystem','prime_window'],default='relay')
 p.add_argument('--verilator',default=os.environ.get('VERILATOR','verilator'))
 p.add_argument('--jobs',type=int,default=2)
 p.add_argument('--build-root',type=Path,required=True,help='Rebuildable binaries (outside results/)')
@@ -18,19 +18,17 @@ out=a.out.resolve();out.mkdir(parents=True,exist_ok=False)
 build=a.build_root.resolve();build.mkdir(parents=True,exist_ok=False)
 (out/'invocation.json').write_text(json.dumps({k:str(v) for k,v in vars(a).items()},indent=2))
 files=[ROOT/l for l in (ROOT/'sim/filelist_program_integrated.f').read_text().splitlines() if l]
-supp='sim/program_load/filelist_legacy_units.f'
-files += [ROOT/l for l in (ROOT/supp).read_text().splitlines() if l and not l.startswith('//')]
-test={'transport':'program_transport_tb','system':'program_system_tb','qctl':'program_qctl_tb','frontends':'program_frontends_tb','mem_native':'program_mem_native_tb','mem_subsystem':'program_mem_subsystem_tb','axi_read':'program_axi_read_tb','epoch':'program_epoch_tb','prime_window':'program_prime_window_tb'}[a.stage]
+test={'relay':'bparallel_relay_tb','system':'program_system_tb','qctl':'program_qctl_tb','frontends':'program_frontends_tb','mem_native':'program_mem_native_tb','mem_subsystem':'program_mem_subsystem_tb','prime_window':'program_prime_window_tb'}[a.stage]
 files.append(ROOT/f'sim/program_load/{test}.sv')
 (out/'sources.json').write_text(json.dumps({str(f.relative_to(ROOT)):hashlib.sha256(f.read_bytes()).hexdigest() for f in files},indent=2))
 results=[]
-configs=[(64,1),(128,3),(256,3),(512,16)] if a.stage=='transport' else [(256,3)]
+configs=[(4,1),(6,2),(8,2)] if a.stage=='relay' else [(256,3)]
 for width,depth in configs:
     obj=build/f'obj_{width}_{depth}';obj.mkdir()
     cmd=[a.verilator,'--cc','--exe','--main','--build','--timing','--assert','--unroll-count','8192','-Wno-fatal','-j',str(a.jobs),
-         '--output-split','10000','--Mdir',str(obj),'-f','sim/filelist_program_integrated.f','-f',supp,
+         '--output-split','10000','--Mdir',str(obj),'-f','sim/filelist_program_integrated.f',
          f'sim/program_load/{test}.sv','--top-module',test]
-    if a.stage=='transport':cmd += [f'-GDMA_DATA_WIDTH={width}',f'-GFIFO_DEPTH={depth}']
+    if a.stage=='relay':cmd += [f'-GM={width}']
     # This bench selects passive SXM/VXM stream routing; the unissued ALUs
     # are not needed to exercise the real MEM/MXM top-level cone.
     if a.stage=='system':cmd+=['-O1']

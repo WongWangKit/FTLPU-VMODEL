@@ -18,7 +18,7 @@ p.add_argument("--cases", default=",".join(WEIGHT_CASES))
 p.add_argument("--scratch", type=Path, default=Path("D:/LPU-scratch"))
 a = p.parse_args()
 cases = a.cases.split(",")
-supported = set(WEIGHT_CASES) | {"W1", "W4", "W4_PAR", "W4_INDEX", "D_ORDER", "DATA_ERR", "FU_LUT_COLLISION","FU_DIAG","FU_LOCAL", "BALANCE", "HOL", "P_PLANE"}
+supported = set(WEIGHT_CASES) | {"W1","W3","W3_PREFILL","I_RECOVERY","QCTL", "W4", "W4_PAR", "W4_INDEX", "D_ORDER", "DATA_ERR", "FU_LUT_COLLISION","FU_DIAG","FU_LOCAL", "BALANCE", "HOL", "P_PLANE"}
 if any(c not in supported or (a.arm and c.startswith("EXP_")) for c in cases):
     p.error("unsupported case for this configuration")
 learn = ROOT.parents[1] / "learn"

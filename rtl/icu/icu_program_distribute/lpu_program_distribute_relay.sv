@@ -26,7 +26,7 @@ module lpu_program_distribute_relay #(
 	input logic [127:0] chain_record_data_i,
 	input logic [3:0] chain_record_strb_i,
 	input logic [1:0] chain_record_scope_i,
-	input logic [lpu_program_load_pkg::PROGRAM_TRANSFER_KEY_WIDTH-1:0]
+	input logic [lpu_program_load_pkg::PROGRAM_DESTINATION_WIDTH-1:0]
 		chain_record_destination_i,
 	input logic [16:0] chain_record_imem_address_i,
 	input logic chain_record_last_i,
@@ -37,7 +37,7 @@ module lpu_program_distribute_relay #(
 	output logic [127:0] local_endpoint_data_o,
 	output logic [3:0] local_endpoint_strb_o,
 	output logic [1:0] local_endpoint_scope_o,
-	output logic [lpu_program_load_pkg::PROGRAM_TRANSFER_KEY_WIDTH-1:0]
+	output logic [lpu_program_load_pkg::PROGRAM_DESTINATION_WIDTH-1:0]
 		local_endpoint_destination_o,
 	output logic [16:0] local_endpoint_imem_address_o,
 	output logic local_endpoint_last_o,
@@ -48,7 +48,7 @@ module lpu_program_distribute_relay #(
 	output logic [127:0] next_relay_data_o,
 	output logic [3:0] next_relay_strb_o,
 	output logic [1:0] next_relay_scope_o,
-	output logic [lpu_program_load_pkg::PROGRAM_TRANSFER_KEY_WIDTH-1:0]
+	output logic [lpu_program_load_pkg::PROGRAM_DESTINATION_WIDTH-1:0]
 		next_relay_destination_o,
 	output logic [16:0] next_relay_imem_address_o,
 	output logic next_relay_last_o,
@@ -61,7 +61,7 @@ module lpu_program_distribute_relay #(
 	import lpu_program_load_pkg::*;
 
 	localparam integer RECORD_WIDTH = PROGRAM_LOAD_CONTROL_WIDTH + 128 + 4 + 2 +
-		PROGRAM_TRANSFER_KEY_WIDTH + 17 + 1;
+		PROGRAM_DESTINATION_WIDTH + 17 + 1;
 	localparam integer PTR_WIDTH = (BUFFER_DEPTH <= 1) ? 1 : $clog2(BUFFER_DEPTH);
 	localparam integer LEVEL_WIDTH = $clog2(BUFFER_DEPTH + 1);
 	localparam integer MEM_BANK_COUNT = MEM_SLICES_PER_HEMISPHERE * BANKS_PER_SLICE;
@@ -81,7 +81,7 @@ module lpu_program_distribute_relay #(
 	logic [127:0] head_data_w;
 	logic [3:0] head_strb_w;
 	logic [1:0] head_scope_w;
-	logic [PROGRAM_TRANSFER_KEY_WIDTH-1:0] head_destination_w;
+	logic [PROGRAM_DESTINATION_WIDTH-1:0] head_destination_w;
 	logic [16:0] head_imem_address_w;
 	logic head_last_w;
 	logic [PROGRAM_TARGET_KIND_WIDTH-1:0] head_target_kind_w;

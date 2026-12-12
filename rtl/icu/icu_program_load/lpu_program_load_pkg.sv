@@ -1,4 +1,4 @@
-package lpu_icu_program_load_pkg;
+package lpu_program_load_pkg;
 	parameter integer PROGRAM_DDR_ADDRESS_WIDTH = 64;
 	parameter integer PROGRAM_BYTE_COUNT_WIDTH = 32;
 	parameter integer PROGRAM_HEMISPHERE_WIDTH = 1;
@@ -101,6 +101,21 @@ package lpu_icu_program_load_pkg;
 		PROGRAM_FAULT_ROUTE = 6'd8,
 		PROGRAM_FAULT_COMMIT = 6'd9,
 		PROGRAM_FAULT_COMMAND = 6'd10,
-		PROGRAM_FAULT_ABORT_STALE = 6'd11
+		PROGRAM_FAULT_ABORT_STALE = 6'd11,
+		PROGRAM_FAULT_EXECUTION = 6'd12
 	} lpu_program_fault_e;
+  // A physical record never carries a legacy alias or a second geometry.
+  typedef struct packed {
+    logic prime;
+    logic [12:0] dest;
+    logic [16:0] addr;
+    logic [3:0] strb;
+    logic last;
+    logic [127:0] data;
+  } record_t;
+  typedef struct packed {logic valid;logic [3:0] kind;logic [7:0] queue_id;logic [5:0] code;} fault_t;
+  function automatic int owner(input int il,input logic [3:0] kind,input logic [7:0] idx);
+    return il==1 ? 0 : kind==PROGRAM_TARGET_SXM_TRANSPOSE ? 0 :
+                       kind==PROGRAM_TARGET_SXM_PERMUTE ? 1 : int'(idx[0]);
+  endfunction
 endpackage

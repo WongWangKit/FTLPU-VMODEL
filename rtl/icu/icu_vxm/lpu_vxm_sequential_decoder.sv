@@ -26,6 +26,27 @@ module lpu_vxm_sequential_decoder #(
 	logic head, tail, source_supported;
 	integer chain_size;
 	logic [15:0] half_immediate;
+	logic [1:0] compute_format, lhs_format, rhs_format;
+	logic bf16_bypass_cast, format_supported;
+	// Compact ABI: bit 10 selects FP32 arithmetic (zero = FP16);
+	// bits 12:11 select OUTPUT type: FP32=0, FP16=1, INT8=2, BF16=3.
+	// The existing native Slice emits its compute format. A separate all-BYPASS
+	// configuration can use its existing ingress converter for FP32 -> BF16.
+	// Do not reinterpret a general FP32 operation as BF16 arithmetic to cast it.
+	always_comb begin
+		bf16_bypass_cast = control[10] && control[12:11]==3 && opcode==0 &&
+			!control[15] && (!head || lhs!=7);
+		compute_format = bf16_bypass_cast ? 2'd1 : control[10] ? 2'd2 : 2'd0;
+		if(compact_exact)compute_format=2'd0; // Retain the existing exact NEG/BYPASS exception.
+		lhs_format=compute_format;rhs_format=compute_format;
+		if(head)begin
+			case(lhs) 4:lhs_format=0;5:lhs_format=1;8:lhs_format=2;default:begin end endcase
+			case(rhs) 4:rhs_format=0;5:rhs_format=1;8:rhs_format=2;default:begin end endcase
+		end
+		format_supported = (!control[10] && control[12:11]==1) ||
+			(control[10] && control[12:11]==0) || bf16_bypass_cast;
+		if(head && compute_format==0 && (lhs_format!=0 || rhs_format!=0))format_supported=0;
+	end
 
 	assign control = word_i[55:2];
 	assign opcode = control[3:0];
@@ -43,7 +64,11 @@ module lpu_vxm_sequential_decoder #(
 		if(half_immediate[14:10] == 0)begin
 			half_immediate[9:0] = '0;
 		end
-		immediate_o = {16'b0, half_immediate};
+		case(compute_format)
+			2'd2:immediate_o=word_i[87:56];
+			2'd1:immediate_o={16'b0,fp32_to_bf16_ftz(word_i[87:56])};
+			default:immediate_o={16'b0,half_immediate};
+		endcase
 	end
 
 	// Translate each logical Stage's heterogeneous opcode and operand layout.
@@ -67,13 +92,13 @@ module lpu_vxm_sequential_decoder #(
 		source_supported = 1'b1;
 		if(head)begin
 			case(lhs)
-				4: lhs_code = 0;
+				4,5,8: lhs_code = 0;
 				6: lhs_code = 1;
 				7: lhs_code = 2;
 				default: source_supported = 1'b0;
 			endcase
 			case(rhs)
-				4: rhs_code = 0;
+				4,5,8: rhs_code = 0;
 				6: rhs_code = 1;
 				default: source_supported = 1'b0;
 			endcase
@@ -114,9 +139,8 @@ module lpu_vxm_sequential_decoder #(
 	end
 
 	// Legal ABI fields and native capability are separate decisions. The native
-	// scalar Global ABI currently implements uniform FP16, left-to-right chains.
-	// Precision/cast conversions, BF16/FP32 stream packing and scalar writes must
-	// not be silently approximated by truncating their compact fields.
+	// Slice format is common to the bundle; only head queues specify ingress.
+	// Scalar writes and arbitrary output-only casts remain unsupported.
 	always_comb begin
 		legal_o = (word_i[1:0] == 0) && (word_i[95:88] == 0) &&
 			(opcode <= 9) && (lhs <= 8) && (rhs <= 8) &&
@@ -152,11 +176,16 @@ module lpu_vxm_sequential_decoder #(
 		end
 		global_o = '0;
 		global_o[13:12] = chain;
+		global_o[9:8] = compute_format;
+		global_o[7:6] = lhs_format==2 ? 2'd1 : 2'd0;
+		global_o[5:4] = lhs_format;
+		global_o[3:2] = rhs_format==2 ? 2'd1 : 2'd0;
+		global_o[1:0] = rhs_format;
 		repeat_phase_o = {control[13], control[15], control[14], !control[15] || control[16]};
 		// Product r04 compact FP32-compute/FP16-stream exception is bit-exact only
         // for a two-stage NEG/BYPASS chain (no rounding operation).
         supported_o = legal_o && (compact_exact || nop_o ||
-			(source_supported && !control[10] && (control[12:11] == 1) &&
+			(source_supported && format_supported &&
 			 !control[51] && (!control[15] || (tail && rhs == 3 &&
 			 (opcode == 1 || opcode == 5)))));
 	end

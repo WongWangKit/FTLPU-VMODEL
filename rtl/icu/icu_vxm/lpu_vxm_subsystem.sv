@@ -1,6 +1,6 @@
 // Central VXM: eight sequential iMEM queues feeding one resident execution Slice.
 module lpu_vxm_subsystem #(
-	parameter integer TILES=4, IMEM_DEPTH = 256,
+	parameter integer IL=1,TILES=4, IMEM_DEPTH = 256,
 	parameter integer CONFIG_FIFO_DEPTH = 3
 ) (
 	input logic clk_i,
@@ -22,15 +22,15 @@ module lpu_vxm_subsystem #(
     input wire [15:0] lut_write_b_i,
     input wire [49:0] lut_write_log_i,
     output wire busy_o,
-    input logic program_valid_i,
-	output logic program_ready_o,
-	input logic [lpu_program_load_pkg::PROGRAM_LOAD_CONTROL_WIDTH-1:0] program_control_i,
-	input logic [lpu_program_load_pkg::PROGRAM_DESTINATION_WIDTH-1:0] program_destination_i,
-	input logic [16:0] program_address_i,
-	input logic [127:0] program_data_i,
-	input logic [3:0] program_strb_i,
-	input logic program_last_i,
-	output logic program_error_o,
+    input logic [IL-1:0] program_valid_i,
+	output logic [IL-1:0] program_ready_o,
+	input logic [IL-1:0] [lpu_program_load_pkg::PROGRAM_LOAD_CONTROL_WIDTH-1:0] program_control_i,
+	input logic [IL-1:0] [lpu_program_load_pkg::PROGRAM_DESTINATION_WIDTH-1:0] program_destination_i,
+	input logic [IL-1:0] [16:0] program_address_i,
+	input logic [IL-1:0] [127:0] program_data_i,
+	input logic [IL-1:0] [3:0] program_strb_i,
+	input logic [IL-1:0] program_last_i,
+	output logic program_error_o,output logic [7:0] queue_fault_o,
 	output logic frontend_ready_o,
 	output logic frontend_idle_o,
 	output logic done_o,
@@ -58,8 +58,8 @@ module lpu_vxm_subsystem #(
 	logic [7:0][31:0] native_count, native_immediate;
 	logic [7:0][3:0] native_phase;
 	logic [7:0] native_immediate_valid;
-	logic route_legal, route_fault_q, bundle_fault_q;
-	logic [7:0] queue_index;
+	logic [IL-1:0] route_legal; logic route_fault_q, bundle_fault_q;
+	logic [IL-1:0][7:0] queue_index;
 	logic [55:0] bundle_local;
 	logic [255:0] bundle_immediate, command_immediate_q;
 	logic [7:0] command_immediate_valid_q;
@@ -77,14 +77,17 @@ module lpu_vxm_subsystem #(
 	logic controller_busy, controller_done, controller_fault;
 	logic execution_idle, execution_fault, completed_q;
 
+	assign queue_fault_o=queue_fault;
 	assign local_rst_n = rst_ni && !program_reset_i && !frontend_clear_i;
-	assign queue_index = program_destination_i[7:0];
-	assign route_legal = program_destination_i[11:8] == PROGRAM_TARGET_VXM && queue_index < 8;
-	// Central routing is canonicalized by the Distributor; Hemisphere does not
-	// select another VXM or encode the data-flow direction.
-	assign program_ready_o = !run_i && !fault_o && (!route_legal ||
-		(program_control_i == PROGRAM_LOAD_WRITE ? load_ready[queue_index[2:0]] : prime_ready[queue_index[2:0]]));
-	assign program_error_o = route_fault_q || (program_valid_i && program_ready_o && !route_legal) || (|queue_fault);
+	for(genvar l=0;l<IL;l++)begin:g_program_port
+        assign queue_index[l]=program_destination_i[l][7:0];
+        assign route_legal[l]=program_destination_i[l][12:8]==5'(PROGRAM_TARGET_VXM) &&
+          queue_index[l]<8 && int'(queue_index[l])%IL==l;
+        assign program_ready_o[l]=!run_i&&!fault_o&&(!route_legal[l]||
+          (program_control_i[l]==PROGRAM_LOAD_WRITE?load_ready[queue_index[l][2:0]]:prime_ready[queue_index[l][2:0]]));
+    end
+    wire bad_route=|(program_valid_i&program_ready_o&~route_legal);
+    assign program_error_o=route_fault_q||bad_route||(|queue_fault);
 	assign frontend_ready_o = (&queue_ready) && !fault_o;
 	assign frontend_idle_o = (&queue_idle) && !(|config_valid) && !controller_busy && execution_idle;
 	assign done_o = completed_q;
@@ -94,6 +97,7 @@ module lpu_vxm_subsystem #(
 
 	// Every queue owns SRAM, prefetch, NOP cursor and absolute dispatch checks.
 	for(genvar queue = 0; queue < 8; queue++)begin : gen_queue
+        localparam integer L=queue%IL;
 		wire [CONFIG_BITS-1:0] config_head;assign dispatch_config[queue]=config_head;
 		lpu_vxm_local_imem_frontend #(
 			.QUEUE_ID(queue),
@@ -101,15 +105,15 @@ module lpu_vxm_subsystem #(
 		) u_frontend (
 			.clk_i,
 			.rst_ni(local_rst_n && !clear_queue_i[queue]),
-			.load_valid_i(program_valid_i && program_ready_o && route_legal &&
-				queue_index == queue && program_control_i == PROGRAM_LOAD_WRITE),
+			.load_valid_i(program_valid_i[L] && program_ready_o[L] && route_legal[L] &&
+				queue_index[L] == queue && program_control_i[L] == PROGRAM_LOAD_WRITE),
 			.load_ready_o(load_ready[queue]),
-			.load_address_i(program_address_i),
-			.load_data_i(program_data_i),
-			.load_strb_i(program_strb_i),
-			.load_last_i(program_last_i),
-			.prime_valid_i(program_valid_i && program_ready_o && route_legal &&
-				queue_index == queue && program_control_i == PROGRAM_LOAD_PRIME),
+			.load_address_i(program_address_i[L]),
+			.load_data_i(program_data_i[L]),
+			.load_strb_i(program_strb_i[L]),
+			.load_last_i(program_last_i[L]),
+			.prime_valid_i(program_valid_i[L] && program_ready_o[L] && route_legal[L] &&
+				queue_index[L] == queue && program_control_i[L] == PROGRAM_LOAD_PRIME),
 			.prime_ready_o(prime_ready[queue]),
 			.run_i(run_i && !fault_o),
 			.schedule_cycle_i,
@@ -155,6 +159,7 @@ module lpu_vxm_subsystem #(
     for(genvar q=0;q<8;q++)begin:g_command_bank
       wire pair_mode=bundle_global[13:12]==0;
       wire quad_mode=bundle_global[13:12]==1;
+      wire chain_head=pair_mode?(q%2==0):quad_mode?(q%4==0):(q==0);
       localparam logic [7:0] PAIR=8'h03<<(2*(q/2)), QUAD=8'h0f<<(4*(q/4));
       wire [7:0] group_mask=pair_mode?PAIR:quad_mode?QUAD:8'hff;
       assign ref_global[q]=heads[q]?native_global[q]:ref_global[q+1];
@@ -164,7 +169,10 @@ module lpu_vxm_subsystem #(
       assign bundle_local[q*7+:7]=heads[q]?native_local[q]:7'b0;
       assign bundle_immediate[q*32+:32]=heads[q]?native_immediate[q]:32'b0;
       assign incompatible[q]=(configured[q] && (configured & group_mask)!=group_mask) ||
-        (heads[q] && (native_count[q]!=bundle_count || native_global[q]!=bundle_global)) ||
+        // Internal stages name Previous/Original/Aux, not stream formats.
+        // All stages agree on compute/chain; only chain heads constrain ingress.
+        (heads[q] && (native_count[q]!=bundle_count || native_global[q][14:8]!=bundle_global[14:8] ||
+          (chain_head && native_global[q][7:0]!=bundle_global[7:0]))) ||
         (tail_head[q] && native_phase[q]!=bundle_phase);
     end
 
@@ -204,7 +212,8 @@ module lpu_vxm_subsystem #(
 	assign busy_o=controller_busy || !execution_idle || (|config_valid);
     lpu_vxm_slice #(.TILES(TILES)) u_execution (
 		.clk_i,
-		.rst_ni(rst_ni && !program_reset_i),
+		.rst_ni,
+		.segment_clear_i(program_reset_i),
 		.run_i(run_i && !fault_o),
 
         .local_issue_valid_i({8{config_load && config_ready}} & config_active),
@@ -253,7 +262,7 @@ module lpu_vxm_subsystem #(
 			if(execution_fault || controller_fault)begin
 				bundle_fault_q <= 1;
 			end
-			if(program_valid_i && program_ready_o && !route_legal)begin
+			if(bad_route)begin
 				route_fault_q <= 1;
 			end
 			if(run_i && bundle_valid && !bundle_legal)begin

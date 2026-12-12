@@ -38,7 +38,7 @@ def files(name):
     result = []
     for line in (ROOT / name).read_text().splitlines():
         line = line.partition("//")[0].strip()
-        if not line: continue
+        if not line or line.startswith("#"): continue
         if line.startswith("-f "): result.extend(files(line[3:].strip()))
         else:
             src = ROOT / line
