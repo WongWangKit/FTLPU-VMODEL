@@ -7,8 +7,7 @@ import sys
 
 from run_vcs import ROOT, files
 
-TOPS = ("sxm_20261109_compatible_core", "lpu_icu_mem_subsystem", "lpu_legacy_qctl_fabric",
-        "lpu_qctl_fabric", "lpu_icu_static_event_buffer", "program_transport_tb", "program_eventslots_tb")
+TOPS = ("sxm_20261109_compatible_core", "lpu_icu_mem_subsystem", "program_eventslots_tb")
 
 
 def compile_top(top):
@@ -18,12 +17,10 @@ def compile_top(top):
     else:
         icu = [ROOT/p for p in (ROOT/"rtl/icu/filelist_icu.f").read_text().splitlines()
                if p.strip() and not p.startswith("#")]
-        # The isolated ICU is a library: its SoC supplies MEM/SRF and old QCTL primitives.
-        ext = [ROOT/p for p in ("rtl/icu/lpu_qctl_pkg.sv", "rtl/icu/lpu_qctl_fabric.sv",
-               "rtl/icu/lpu_qctl_shared_pool.sv", "rtl/icu/lpu_qctl_queue_controller.sv",
-               "rtl/integration/lpu_mem_command_adapter.sv", "rtl/integration/lpu_mem_srf_command_integration.sv",
+        # The isolated ICU is a library: its SoC supplies MEM/SRF primitives.
+        ext = [ROOT/p for p in ("rtl/integration/lpu_mem_command_adapter.sv", "rtl/integration/lpu_mem_srf_command_integration.sv",
                "rtl/mem/lpu_mem_hemisphere.sv")]
-        src = list(dict.fromkeys(files("rtl/filelist_product.f") + icu + files("sim/program_load/filelist_legacy_units.f") + ext))
+        src = list(dict.fromkeys(files("rtl/filelist_product.f") + icu + ext))
         if top.endswith("_tb"):
             src.append(ROOT / ("sim/program_load/" + top + ".sv"))
     d = slang.driver.Driver()

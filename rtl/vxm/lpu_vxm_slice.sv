@@ -35,8 +35,12 @@ module lpu_vxm_slice #(parameter integer TILES=4) (
 
   output wire busy_o,
   output logic fault_o,
-  output logic conflict_o
+  output logic conflict_o,
+  input tri0 segment_clear_i
 );
+  // A drained program boundary resets transient issue/ALU state, not the
+  // static per-lane LUT coefficients or their configuration registers.
+  wire exec_rst_n = rst_ni && !segment_clear_i;
   import lpu_pkg::*;
 
   localparam integer HEMISPHERES = 2;
@@ -107,13 +111,13 @@ module lpu_vxm_slice #(parameter integer TILES=4) (
   assign seq_idle_o=(&tile_idle) && !(|repeat_wave) && !(|tile_execute_wave_q) && !ctrl_busy && !(|row_config_wave);
   for(genvar t=0;t<TILES;t++)begin:g_repeat
     if(t==0)begin assign repeat_wave[t]=sequential_i && seq_execute_i && seq_execute_ready_o;assign phase_wave[t]=seq_phase_i;end
-    else always_ff @(posedge clk_i or negedge rst_ni)if(!rst_ni)begin repeat_wave[t]<=0;phase_wave[t]<=0;end
+    else always_ff @(posedge clk_i or negedge exec_rst_n)if(!exec_rst_n)begin repeat_wave[t]<=0;phase_wave[t]<=0;end
       else begin repeat_wave[t]<=repeat_wave[t-1];phase_wave[t]<=phase_wave[t-1];end
   end
   assign busy_o=!( &tile_idle) || (|tile_execute_wave_q) || ctrl_busy || global_issue_valid_i || (|local_issue_valid_i);
   lpu_vxm_control #(.TILES(TILES)) u_control (.busy_o(ctrl_busy),
     .clk_i,
-    .rst_ni,
+    .rst_ni(exec_rst_n),
     .datapath_idle_i((&tile_idle) && !(|tile_execute_wave_q)),
     .local_issue_valid_i,
     .local_issue_instruction_i,
@@ -152,8 +156,8 @@ module lpu_vxm_slice #(parameter integer TILES=4) (
   // A configuration reaches Superlane N one cycle after Superlane N-1. The
   // following execute pulse has the same fixed geometry and is never held for
   // ready: there is deliberately no local Superlane instruction FIFO.
-  always_ff @(posedge clk_i or negedge rst_ni) begin
-    if (!rst_ni) begin
+  always_ff @(posedge clk_i or negedge exec_rst_n) begin
+    if (!exec_rst_n) begin
       tile_execute_wave_q <= '0;
       tile_flow_direction_q <= '0;
     end else begin
@@ -174,7 +178,7 @@ module lpu_vxm_slice #(parameter integer TILES=4) (
         .EXTERNAL_LUT(1)
       ) u_tile (
           .clk_i,
-          .rst_ni,
+          .rst_ni(exec_rst_n),
           .local_config_load_i(row_config_fire[row]),
           .local_config_ready_o(tile_config_ready[row]),
           .local_config_active_i(tile_local_valid[row*8 +: 8]),
@@ -349,8 +353,8 @@ module lpu_vxm_slice #(parameter integer TILES=4) (
     .conflict_o(bridge_conflict)
   );
 
-  always_ff @(posedge clk_i or negedge rst_ni) begin
-    if (!rst_ni) begin
+  always_ff @(posedge clk_i or negedge exec_rst_n) begin
+    if (!exec_rst_n) begin
       fault_o <= 1'b0;
       conflict_o <= 1'b0;
     end else if (!run_i) begin

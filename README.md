@@ -1,43 +1,37 @@
 # FTLPU-VMODEL
 
 SystemVerilog implementation and verification workspace for the FTLPU LPU.
-The active public top builds on the Program Load implementation pinned to upstream
-`56c7adf30d58eace0dd30df862db1a3ffbb582ab`, integrated onto local `2ec0824`.
-Existing local native MEM and MXM core work is retained, not replaced.
+The current product entry point is the multi-port MIU top, `rtl/lpu_top.sv`.
+See [B-Parallel integration, CSR ABI and XSim evidence](docs/B_PARALLEL_MIU_INTEGRATION.md)
+and the [ICU module hierarchy](docs/icu_module_hierarchy.md).
 
 ## Current status
 
-- `lpu_top`: descriptor -> AXI4 program read -> byte reassembly -> hemisphere
-  routing -> FU-local iMEM -> macro decoder/scheduler -> timed queue. A reload
-  request can wait for segment retirement and physical drain before re-arming.
-- MEM uses the local native **32-bit** command directly, including the bit-30
-  one/three-cycle hop mode; there is no 47/64-bit translation in this path.
-- SXM uses one local 8x8x16-bit array per Superlane and a cyclic barrel switch; matrix block exchange uses explicit MEM diagonal Read/Write. Old full-FIFO transpose images are rejected. See [current SXM contract](docs/SXM_FIFO_MEM.md).
-- The default top schedules five native MXM queues (weight, parameter, dequant,
-  compute, backend), SXM local T/vector-rotate P, and VXM global/local issue from Program Load.
-  The native chain uses the shared SRF. The former SXM slice is out of the top.
-- For the archived three-queue MXM format, select `LEGACY_MXM=1` at build time.
-  The native build uses its own timed-event format; there is no binary translator.
-- The descriptor interface shares the AXI master with data DMA. The native
-  full-system chain regression exercises the four-tile profile. See
-  [native event encoding and test](docs/program_load_integration.md#原生命令镜像).
-
-See [Program Load integration](docs/program_load_integration.md) for the exact
-interfaces, queue map, tests and known limits. The older
-[architecture description](docs/architecture.md) is historical where it describes
-138-slot injection; it must not be used as the current top-level contract.
+- The instruction rings feed two (M=4) or four (M=6/8) ordered 256-bit MIU
+  read clients. Each produces 128-bit records for its assigned hemisphere
+  relay chain; central VXM queues bypass the chain. The four FU types write
+  private instruction SRAM and start from the chip-wide synchronous control.
+- MXM has five queues. VXM has eight sequential queues and a separate static
+  LUT programming port. For SXM and the MEM diagonal data path, see
+  [the SXM contract](docs/SXM_FIFO_MEM.md).
+- Data DMA, background weight/expert loads, Peer and QCTL remain separate
+  clients. The former single-AXI loader, host command port and selectable
+  three-queue MXM are not product interfaces. Older integration reports
+  describe their respective revisions, not the current CSR or queue map.
 
 ## Layout
 
 ```text
 rtl/core/         Constants, ISA decoders, stream/control primitives
-rtl/icu/          Generic queue and 138-slot/131-physical-queue ICU
+rtl/icu/          FU-local instruction SRAM interfaces, decoders, issue and QCTL
 rtl/mem/          MEM tile, four-tile column, and dual-hemisphere fabric
 rtl/mxm/          MXM control, weight storage, vector compute, and routing
 rtl/sxm/          Transpose/Permute control and byte datapath
 rtl/vxm/          VXM control, operand orchestration, ALU, math, and routing
-rtl/program_load/ Program descriptor, DMA transport and byte reassembly
-rtl/lpu_top.sv    Program-only public top (no schedule injection)
+rtl/icu/icu_program_load/       Instruction read clients and byte reassembly
+rtl/icu/icu_program_distribute/ Physical B-Parallel relay chains
+rtl/miu/          Multi-port memory interface, rings and AXI-Lite control
+rtl/lpu_top.sv    Product top: instruction/data DMA, Peer, ICUs and execution
 sim/tb/           Smoke and functional architecture tests
 sim/cmodel/       C-model golden-vector generators
 sim/vectors/      Checked-in differential-test vectors

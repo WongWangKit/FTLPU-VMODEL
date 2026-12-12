@@ -24,7 +24,7 @@ def main():
     sxm = ['rtl/sxm/lpu_sxm_stream_boundary.sv', 'rtl/sxm/lpu_sxm_fifo_execution.sv']
     mem = ['rtl/core/lpu_pkg.sv', 'rtl/mem_native/mem_bank_control_column.sv', 'rtl/mem_native/mem_bank_superlane_leaf.sv',
            'rtl/mem_native/mem_logical_bank_column.sv']
-    icu = ['rtl/common/lpu_sram.sv','rtl/common/lpu_fifo.sv','rtl/program_load/lpu_program_prime_window.sv']
+    icu = ['rtl/common/lpu_sram.sv','rtl/common/lpu_fifo.sv','rtl/icu/lpu_program_prime_window.sv']
     icu += [p for p in (ROOT/'rtl/filelist_product.f').read_text().splitlines() if p.startswith('rtl/icu/icu_sxm/')]
     cases = []
     for t in (2, 4, 8):
@@ -57,7 +57,11 @@ def main():
     build=Path(os.environ['LPU_ATTEMPT'])
     if sim=='xsim':
         top,t,files=cases[0]
-        raise SystemExit(subprocess.run([sys.executable,'-B',str(runner),str(ROOT),'WORK','sim/filelist_program_integrated.f',
+        # Use the same unit dependency set as Icarus. Unrelated product-top
+        # edits must not invalidate a transpose/diagonal SRAM unit snapshot.
+        manifest=build/'sxm_unit.f'
+        manifest.write_text(''.join(f+'\n' for f in files),encoding='ascii')
+        raise SystemExit(subprocess.run([sys.executable,'-B',str(runner),str(ROOT),'WORK',str(manifest),
             files[-1],'--marker','^PASS ',*(['--param',f'T={t}'] if t else [])],cwd=ROOT).returncode)
     results = []
     sources = sorted({f for _, _, files in cases for f in files})

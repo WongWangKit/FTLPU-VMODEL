@@ -12,14 +12,12 @@ from run_vcs import ROOT, files
 
 MANIFESTS = ("rtl/filelist_product.f", "sim/miu/filelist_system.f",
              "rtl/sxm_native/test/triangle_20261109/baseline.f",
-             "sim/program_load/filelist_legacy_units.f")
+             "sim/filelist_program_integrated.f", "rtl/icu/filelist_icu.f")
 
 
 def compile_one(manifest):
     out = Path(os.environ["LPU_ATTEMPT"]).resolve()
     sources = files(manifest)
-    if manifest.endswith("filelist_legacy_units.f"):
-        sources = files(MANIFESTS[0]) + sources
     if len(set(sources)) != len(sources):
         raise ValueError("duplicate source in " + manifest)
     prj = out / "ordered.prj"

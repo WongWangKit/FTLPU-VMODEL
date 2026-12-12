@@ -1,9 +1,9 @@
 module lpu_icu_mem_subsystem #(
-	parameter integer HEMISPHERE_INDEX = lpu_icu_program_load_pkg::PROGRAM_HEMISPHERE_EAST,
+	parameter integer HEMISPHERE_INDEX = lpu_program_load_pkg::PROGRAM_HEMISPHERE_EAST,
 	parameter integer IMEM_DEPTH = 131072,
 	parameter integer ACTIVE_CONTEXTS = 4,
-	parameter integer PROGRAM_PORT_COUNT = lpu_icu_program_load_pkg::PROGRAM_RELAY_COUNT,
-	parameter integer PROGRAM_BANKS_PER_PORT = lpu_icu_program_load_pkg::PROGRAM_RELAY_BANKS_PER_STAGE,
+	parameter integer PROGRAM_PORT_COUNT = lpu_program_load_pkg::PROGRAM_RELAY_COUNT,
+	parameter integer PROGRAM_BANKS_PER_PORT = lpu_program_load_pkg::PROGRAM_RELAY_BANKS_PER_STAGE,
 	parameter integer DEPTH_ROWS = 0, // 0 selects the storage implementation default
 	parameter integer ACTIVE_COLUMNS = 52,
 	parameter bit USE_SRAM_MACRO = 1'b0,
@@ -51,9 +51,9 @@ module lpu_icu_mem_subsystem #(
 
 	input logic [PROGRAM_PORT_COUNT-1:0] program_valid_i,
 	output logic [PROGRAM_PORT_COUNT-1:0] program_ready_o,
-	input logic [PROGRAM_PORT_COUNT*lpu_icu_program_load_pkg::PROGRAM_LOAD_CONTROL_WIDTH-1:0]
+	input logic [PROGRAM_PORT_COUNT*lpu_program_load_pkg::PROGRAM_LOAD_CONTROL_WIDTH-1:0]
 		program_control_i,
-	input logic [PROGRAM_PORT_COUNT*lpu_icu_program_load_pkg::PROGRAM_DESTINATION_WIDTH-1:0]
+	input logic [PROGRAM_PORT_COUNT*lpu_program_load_pkg::PROGRAM_DESTINATION_WIDTH-1:0]
 		program_destination_i,
 	input logic [PROGRAM_PORT_COUNT*17-1:0] program_imem_address_i,
 	input logic [PROGRAM_PORT_COUNT*128-1:0] program_data_i,
@@ -85,7 +85,7 @@ module lpu_icu_mem_subsystem #(
 	output logic [lpu_pkg::MEM_BANKS_PER_HEMISPHERE-1:0] mem_fault_o,
 	output logic conflict_o
 );
-	import lpu_icu_program_load_pkg::*;
+	import lpu_program_load_pkg::*;
 	// Native rows are addressed by a 15-bit command; the legacy abstract SRAM is wider.
 	localparam integer BANK_DEPTH = DEPTH_ROWS != 0 ? DEPTH_ROWS :
 		(USE_NATIVE_MEM ? 32768 : lpu_pkg::SRAM_DEPTH_ROWS);

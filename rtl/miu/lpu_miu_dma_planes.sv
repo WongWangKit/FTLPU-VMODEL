@@ -4,7 +4,7 @@
 module lpu_miu_dma_planes import lpu_miu_cfg_pkg::*; #(
   parameter int M=MIU_AXI_PORTS,T=4,F=52,ROWS=8192,
   parameter int RT=lpu_pkg::dma_mixed_rt(T*8),Q=lpu_pkg::dma_mixed_q(T*8),
-  parameter bit ARM=ENABLE_SOC_ARM_CTRL,PP=ENABLE_IMEM_PINGPONG,
+  parameter bit ARM=ENABLE_SOC_ARM_CTRL,
   localparam int NI=ni(M),ND=nd(M),NW=2*waves(M),NC=2+NI+ND,NR=NI+ND+2,V=T*8
 )(
   input logic clk_i,rst_ni,
@@ -14,10 +14,12 @@ module lpu_miu_dma_planes import lpu_miu_cfg_pkg::*; #(
   output logic [M-1:0] marv,mrr,mawv,mwv,mbr,isolated,
   input logic [M-1:0] marr,mrv,mawr,mwr,mbv,
   output ax_t mar[M],maw[M],output w_t mw[M],input r_t mr[M],input b_t mb[M],
-  output logic [NI-1:0] icmd,iwvalid,ifail,
-  output i_desc_t imeta[NI],input logic [NI-1:0] icmd_ready,icmd_error,iwready,iwerror,
-  output logic [NI-1:0][16:0] iwaddr,output logic [NI-1:0][1:0] iwcount,
-  output logic [NI-1:0][255:0] iwords,
+  output logic [NI-1:0] cmd_valid,cmd_bad,output i_desc_t cmd[NI],
+  input logic [NI-1:0] consume,i_completed,i_failed,input logic [NI-1:0][63:0] i_signals,
+  input logic [NI-1:0] i_av,i_rr,output wire [NI-1:0] i_ar,i_rv,input rd_req_t i_a[NI],output rd_rsp_t i_r[NI],
+  input logic [31:0] i_pending_bytes,input logic i_wait,
+  input lpu_program_load_pkg::fault_t first_fault,input logic start_ready,prog_running,prog_done,prog_quiet,
+  output logic prog_start,prog_reset,rings_idle,
   output logic [NW-1:0] mem_req,mem_write,output logic [NW-1:0][6:0] mem_bank,
   output logic [NW-1:0][4:0] mem_stream,output logic [NW-1:0][14:0] mem_row,
   output logic [NW-1:0][V*8-1:0] mem_data,input logic [NW-1:0][V*8-1:0] mem_q,
@@ -29,8 +31,8 @@ module lpu_miu_dma_planes import lpu_miu_cfg_pkg::*; #(
   input logic [1:0] p_done,p_error,
   input logic [4*F-1:0] inflight,external_claim,output logic [4*F-1:0] protect,readable,
   output logic [NW-1:0] weight_wave,
-  input logic weight_enabled,q_enabled,output logic irq,output logic [NI-1:0][11:0] inspect,
-  input logic [NI-1:0][31:0] target_status,input qin_t qfb,output qout_t qctl,
+  input logic weight_enabled,q_enabled,output logic irq,
+  input qin_t qfb,output qout_t qctl,
   output logic [63:0] event_status
 );
   logic [M-1:0] im,dm,ri,wi;logic striped;logic [1:0] stripe_size;
@@ -46,26 +48,18 @@ module lpu_miu_dma_planes import lpu_miu_cfg_pkg::*; #(
     .segment,.cycle_no(wcycle),.epoch(wepoch),.abort_expert(xabort),.inflight,.external_claim,.protect,.readable);
   logic [NR-1:0] pending,fetched,completed,failed;logic [NR-1:0][63:0] addr;
   logic [NI-1:0][255:0] di;logic [ND-1:0][511:0] dd;
-  logic [NI-1:0] ivd,ibad,itake,ibusy,idone,ifault,icancel;
+  logic [NI-1:0] ivd,ibad,itake;
   logic [ND-1:0] dvd,dbad,dtake,dav,dar,dwv,dwr,dbv;logic [ND-1:0][1:0] db;
   logic [1:0] pv,pbad;
   rd_req_t da[ND];w_t dw[ND];logic [NR-1:0][63:0] signal_evt;
-  logic [63:0] events_set;logic [31:0] pending_bytes;logic [NI-1:0][31:0] in_service_bytes;
+  logic [63:0] events_set;
   always_comb begin
-    logic [63:0] sum;sum=0;events_set=0;
-    for(int i=0;i<NI;i++)begin
-      i_desc_t packet;
-      packet=i_desc_t'(di[i]);
-      sum+=in_service_bytes[i];
-      if(ivd[i]&&packet.opcode==LOAD_IMEM)sum+=packet.bytes;
-    end
-    pending_bytes=(|sum[63:32])?'1:sum[31:0];
+    events_set=0;
     for(int i=0;i<NR;i++)events_set|=signal_evt[i];
   end
   assign isolated=ri|wi;
-  lpu_miu_csr #(.M(M),.ARM(ARM),.PP(PP)) csr(.*,.i_mask(im),.d_mask(dm),
-    .rd_fire(mrv&mrr),.wr_fire(mwv&mwr),.i_pending_bytes(pending_bytes),
-    .i_wait((|iv[2+:NI])&&!(|(iv[2+:NI]&ir[2+:NI]))),.desc_addr(addr),.events(event_status));
+  lpu_miu_csr #(.M(M),.ARM(ARM)) csr(.*,.i_mask(im),.d_mask(dm),
+    .rd_fire(mrv&mrr),.wr_fire(mwv&mwr),.desc_addr(addr),.events(event_status));
   lpu_miu #(.M(M)) reads(.clk_i,.rst_ni,.striped_i(striped),.stripe_size_i(stripe_size),
     .i_mask(im),.d_mask(dm),.external_quarantine(wi),.req_valid(iv),.req_ready(ir),.req(rq),
     .rsp_valid(ov),.rsp_ready(orr),.rsp(rs),.arvalid(marv),.arready(marr),.ar(mar),
@@ -90,32 +84,12 @@ module lpu_miu_dma_planes import lpu_miu_cfg_pkg::*; #(
     wire p_desc_t d=p_desc_t'(p_desc[j]);
     assign signal_evt[NI+ND+j]=completed[NI+ND+j]&&!failed[NI+ND+j]&&d.signal_id[7]?(64'b1<<d.signal_id[5:0]):0;
   end
-  for(genvar i=0;i<NI;i++)begin:g_loader
-    wire i_desc_t d=i_desc_t'(di[i]);
-    i_desc_t saved;logic ready,endpoint_fail;
-    wire dep=!d.dep_id[7]||event_status[d.dep_id[5:0]];
-    wire invalid=ibad[i]||d.opcode>ARM_SLOT_SWAP||(!PP&&d.slot)||
-      d.hem!=(i/reasm_per_hem(M))||(|d.reserved)||d.dep_id[6]||d.signal_id[6];
-    assign imeta[i]=ibusy[i]||idone[i]?saved:d;
-    wire local_op=d.opcode inside {WAIT_EVENT,SIGNAL_EVENT};
-    wire issue=ivd[i]&&ready&&!idone[i]&&(invalid||dep);
-    assign icmd[i]=issue&&!invalid&&!local_op;
-    assign itake[i]=issue&&(invalid||local_op||icmd_ready[i]);
-    wire start_load=itake[i]&&!invalid&&d.opcode==LOAD_IMEM&&!icmd_error[i];
-    always_ff @(posedge clk_i or negedge rst_ni)if(!rst_ni)endpoint_fail<=0;
-      else if(start_load)begin saved<=d;endpoint_fail<=0;end
-      else if(iwvalid[i]&&iwready[i]&&iwerror[i])endpoint_fail<=1;
-    assign completed[i]=idone[i]||(itake[i]&&!start_load);
-    assign failed[i]=idone[i]?(ifault[i]||endpoint_fail):(invalid||(!local_op&&icmd_error[i]));
-    wire [7:0] sig=idone[i]?saved.signal_id:d.signal_id;
-    assign signal_evt[i]=completed[i]&&!failed[i]&&sig[7]?(64'b1<<sig[5:0]):0;
-    assign ifail[i]=idone[i]&&failed[i];
-    lpu_idma_engine #(.OUT(8*M)) engine(.clk_i,.rst_ni,.cmd_valid(start_load),.cmd_ready(ready),.src(d.addr),
-      .bytes(d.bytes),.imem_base(d.base),.words(d.words),.fmt128(d.fmt128),.cancel(endpoint_fail||icancel[i]),
-      .req_valid(iv[2+i]),.req_ready(ir[2+i]),.req(rq[2+i]),.rsp_valid(ov[2+i]),.rsp_ready(orr[2+i]),
-      .rsp(rs[2+i]),.wr_valid(iwvalid[i]),.wr_ready(iwready[i]),.wr_addr(iwaddr[i]),
-      .wr_count(iwcount[i]),.wr_words(iwords[i]),.busy(ibusy[i]),.done(idone[i]),.failed(ifault[i]),
-      .pending_bytes(in_service_bytes[i]));
+  assign cmd_valid=ivd;assign cmd_bad=ibad;assign itake=consume;
+  for(genvar i=0;i<NI;i++)begin:g_instruction_client
+    assign cmd[i]=i_desc_t'(di[i]);assign completed[i]=i_completed[i];assign failed[i]=i_failed[i];
+    assign signal_evt[i]=i_signals[i];
+    assign iv[2+i]=i_av[i];assign i_ar[i]=ir[2+i];assign rq[2+i]=i_a[i];
+    assign i_rv[i]=ov[2+i];assign orr[2+i]=i_rr[i];assign i_r[i]=rs[2+i];
   end
   for(genvar i=0;i<ND;i++)begin:g_mover
     localparam int X=2+NI+i,B=dbase(M,i),C=dcontexts(M,i);

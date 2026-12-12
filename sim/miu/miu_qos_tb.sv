@@ -16,7 +16,7 @@ module miu_qos_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,parameter b
     .arvalid(read_mode),.araddr(16'h4),.rready(1'b1),.rvalid(mode_valid),.rdata(mode_read),.rresp(mode_resp),
     .isolated(iso),.rd_fire(ar&arready),.wr_fire('0),.i_pending_bytes(backlog),.i_wait(waiting),
     .i_mask(im),.d_mask(dm),.fetched('0),.completed('0),.failed('0),.wwbad('0),.wrbad('0),
-    .wrd('0),.target_status('0),.ibusy('0),.q_enabled(1'b0),.qfb('0),.events_set('0));
+    .wrd('0),.first_fault('0),.start_ready(1'b0),.prog_running(1'b0),.prog_done(1'b0),.prog_quiet(1'b1),.q_enabled(1'b0),.qfb('0),.events_set('0));
   lpu_miu #(.M(M)) dut(.clk_i(clk),.rst_ni(rst),.striped_i(striped),.stripe_size_i(0),.i_mask(im),.d_mask(dm),
     .external_quarantine(disabled),.req_valid(v),.req_ready(take),.req,.rsp_valid(rv),.rsp_ready(ready),.rsp,
     .arvalid(ar),.arready,.ar(ax),.rvalid(r),.rready,.r(rd),.port_isolated(iso));

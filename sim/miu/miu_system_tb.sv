@@ -3,6 +3,11 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
     input wire link_v,link_r,input wire [T*64-1:0] link_d,
     output wire out_v,out_r,output wire [T*64-1:0] out_d,output bit node_done);
   localparam int NI=ni(M),V=T*8,F=lpu_pkg::mem_slices_per_side_for_tiles(T);
+  import lpu_program_load_pkg::*;
+  localparam int IL=NI/2;
+  function automatic bit wide_lane(int c);return IL==1?c%2:(T==4&&c%2);endfunction
+  function automatic int bank_id(int c);return 2*F-2+c%IL;endfunction
+  function automatic int mx_id(int c);return c%IL;endfunction
   // Constant-evaluated by static_check as well as VCS. Cover high bits and
   // pathological digit patterns, not just the first stripe of an AXI burst.
   function automatic bit check_mod();
@@ -48,13 +53,13 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
   end
   ddr4_dual_channel #(.M(M)) dram(.clk,.rst_n(rst),.req(tx),.rsp(rx),.inject_unknown(inj),
     .poison,.poison_b,.poison_addr,.rbytes(rb),.wbytes(wb));
-  bit lut_cfg,lut_wr;
+  bit lut_cfg,lut_wr,preload_param_stream;
   bit lut_zero_entry,lut_program;
   logic [2*T*32-1:0] sx_e,sx_w;
   logic [2*T*2048-1:0] sx_ed,sx_wd;
   always_comb begin
     sx_e='0;sx_w='0;sx_ed='0;sx_wd='0;
-    if(testname inside {"FU_LOCAL","FU_LUT_COLLISION"})for(int t=0;t<T;t++)for(int p=0;p<2;p++)begin
+    if((preload_param_stream||(dut.program_running_o&&dut.schedule_cycle<65))&&(testname inside {"FU_LOCAL","FU_LUT_COLLISION"}))for(int t=0;t<T;t++)for(int p=0;p<2;p++)begin
       sx_e[32*t+4+p]=1;sx_w[32*t+2+p]=1;
       for(int b=0;b<8;b++)sx_ed[2048*t+64*(4+p)+8*b+:8]=8'(17*t+3*b+71*p);
       sx_wd[2048*t+64*(2+p)+:64]=64'(321+13*t+p);
@@ -76,51 +81,36 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
     .mem_east_edge_valid_i(operands|sx_e),.mem_west_edge_valid_i(sx_w),.mem_east_edge_data_i(sx_ed),.mem_west_edge_data_i(sx_wd));
   // Observe the instruction that actually enters the bank / the native parameter-load queue.
   localparam int NCX=96,INTERVAL=48,BK=2*F-1,RBITS=$clog2(lpu_pkg::bank_rows_for_tiles(T));
-  int launches[NI],flip_count[NI],flip_at[NI],image_bytes[NI];bit overlap[NI];
+  int launches[NI]='{default:0},flip_count[NI]='{default:0},flip_at[NI]='{default:0},image_bytes[NI];
   always_comb begin operands=0;
-    for(int j=0;j<2*T;j++)operands[32*j+1+:3]={3{rst && (testname inside {"W1","W3","W5","W5_REF"})}};
+    for(int j=0;j<2*T;j++)operands[32*j+1+:3]={3{(preload_param_stream || (dut.program_running_o && dut.schedule_cycle<NCX*INTERVAL)) && (testname inside {"W1","W3","W5","W5_REF"})}};
   end
   for(genvar c=0;c<NI;c++)begin:g_observe
-    localparam H=c/(NI/2), B=H*lpu_pkg::MEM_BANKS_PER_HEMISPHERE+BK;
-    wire flip,tail_ok,live,issue;wire [48:0] op;wire [31:0] stamp;wire shadow_bad;
-    if(c%2==0)begin
-      `define MT dut.gen_hemisphere[H].u_half.u_mem_subsystem.gen_miu_bank[BK].target
-      assign flip=`MT.flip;assign live=`MT.running;assign tail_ok=`MT.drained[0]&&`MT.safe_edge;
-      assign shadow_bad=`MT.st[1]==3'd6;
+    localparam H=c/IL,B=104*H+(2*F-2+c%IL), X=4+5*(c%IL);
+    wire issue;wire [48:0] op;wire [31:0] stamp;
+    wire live=dut.program_running_o;
+    if(wide_lane(c))begin
+      assign issue=dut.gen_hemisphere[H].u_half.launch[X];assign op=49'(dut.gen_hemisphere[H].u_half.word_q[X]);
+      assign stamp=dut.gen_hemisphere[H].u_half.issue_stamp[X];
+    end else begin
       assign issue=dut.local_mem_issue_valid[B];assign op=49'(dut.local_mem_issue_instruction[32*B+:32]);
       assign stamp=dut.local_mem_issue_cycle[32*B+:32];
-      `undef MT
-    end else begin
-      `define XT dut.gen_hemisphere[H].u_half.g_queue[4].g_miu_icu.target
-      assign flip=`XT.flip;assign live=`XT.running;assign tail_ok=`XT.drained[0]&&`XT.safe_edge;
-      assign shadow_bad=`XT.st[1]==3'd6;
-      assign issue=dut.gen_hemisphere[H].u_half.launch[4];assign op=49'(dut.gen_hemisphere[H].u_half.word_q[4]);
-      assign stamp=dut.gen_hemisphere[H].u_half.issue_stamp[4];
-      `undef XT
     end
-    assign slotfault[c][1]=shadow_bad;
-    wire observed_target=c%2 ? meta[c].kind==12 && meta[c].queue_id==0 :
-                               meta[c].kind==0 && meta[c].queue_id==BK;
-    wire sw=observed_target&&cmd[c]&&meta[c].opcode==ARM_SLOT_SWAP&&dut.icr[c]&&!dut.ice[c];
-    always @(posedge clk)if(rst&&testname!="W3_PREFILL")begin
-      if(flip!==sw)$fatal(1,"swap acknowledgement without physical flip ch=%0d",c);
-      if(iv[c]&&dut.iwr[c]&&meta[c].slot&&live)overlap[c]=1;
-      if(observed_target&&cmd[c]&&meta[c].opcode==ARM_SLOT_SWAP&&meta[c].slot&&tail_ok&&
-         !meta[c].dep_id[7]&&!flip)$fatal(1,"avoidable slot bubble ch=%0d",c);
-      if(flip)begin
-        if(!issue)$fatal(1,"cycle-zero instruction missing on slot edge ch=%0d",c);
-        flip_count[c]++;flip_at[c]=cycle;
-      end
+    always @(posedge clk)if(rst&&(testname inside {"W1","W3","W5","W5_REF","QCTL","I_RECOVERY"}))begin
+      if(live&&dut.schedule_cycle==0)begin flip_count[c]++;flip_at[c]=cycle;$display("GLOBAL_START lane=%0d epoch=%0d edge=%0d",c,flip_count[c],cycle);end
       if(issue)begin
         int seg,k;logic [48:0] expected;seg=launches[c]/NCX;k=launches[c]%NCX;
-        expected=c%2?49'(seg):49'(((37+seg)<<15)|(9<<3));
+        expected=wide_lane(c)?49'(seg):49'(((37+seg)<<15)|(9<<3));
         if(flip_count[c]!=seg+1||op!==expected||stamp!==32'(k*INTERVAL)||cycle-flip_at[c]!=k*INTERVAL)
           $fatal(1,"actual FU issue ch=%0d seg=%0d k=%0d op=%h stamp=%0d physical=%0d",c,seg,k,op,stamp,cycle-flip_at[c]);
         launches[c]++;
       end
     end
   end
-  assign ir=dut.iwr;
+  always @(posedge clk)if(rst && testname inside {"W1","W3","W5","W5_REF"} && dut.first_fault.valid)
+    $fatal(1,"first fault before completion edge=%0d schedule=%0d first=%h FE=%h SR=%h MXM=%h MEM=%h",
+      cycle,dut.schedule_cycle,dut.first_fault,dut.half_frontend_fault,dut.half_conflict,dut.mxm_fault_o,dut.mem_fault_o);
+  assign ir=dut.rec_ready;
   bit mode_due,mode_checked,bg_overlap;
   int wire_debt;
   always @(posedge clk)if(rst)begin
@@ -137,14 +127,16 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
       if(rx[p].rvalid&&tx[p].rready&&rx[p].r.last)wire_debt--;
     end
     if(testname=="W3"&&(|(dut.weight_wave&dut.mreq&dut.mready))&&
-       dut.gen_hemisphere[0].u_half.u_mem_subsystem.gen_miu_bank[BK].target.running)bg_overlap=1;
+       dut.program_running_o)bg_overlap=1;
   end
   int cold_begin=-1,cold_end=-1,cold_wr,cold_stall; bit [NI-1:0] cold_seen;
   always @(posedge clk)if(rst&&testname=="W1")begin
     for(int j=0;j<NI;j++)begin
       if(cmd[j]&&!meta[j].slot&&meta[j].opcode==LOAD_IMEM&&cold_begin<0)cold_begin=cycle;
-      if(!meta[j].slot&&iv[j])begin if(ir[j])cold_wr++;else cold_stall++;end
-      if(cmd[j]&&!meta[j].slot&&meta[j].opcode==PRIME_SLOT&&dut.icr[j]&&!dut.ice[j])cold_seen[j]=1;
+      if(cold_end<0 && dut.rec_valid[j] && !dut.records[j].prime)begin
+        if(dut.rec_ready[j])cold_wr++;else cold_stall++;
+      end
+      if(dut.rec_valid[j]&&dut.rec_ready[j]&&dut.records[j].prime)cold_seen[j]=1;
     end
     if((&cold_seen)&&cold_end<0)cold_end=cycle;
   end
@@ -155,6 +147,10 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
   end
   int first_req[M][256],latency[$],beats[M],commits[M],ireqs,dreqs,goal_vec;
   int aw_count[M],b_count[M],iwbeats,iw_first,iw_last;bit saw_index;
+  // W3 has two STORE descriptors on channel 0. Event 24 is sticky and
+  // names only the first destination. Attribute the later AW/B by actual
+  // address and physical AXI ID; keep checking the first event on every edge.
+  bit w3_tail_id[M][256];int w3_tail_aw,w3_tail_b;
   localparam int NW=2*waves(M);
   int context_ret[NW],ret_total;logic [M-1:0] split_seen;
   for(genvar c=0;c<M;c++)always @(posedge clk)if(rst&&dut.u_miu_planes.g_mover[c].loads.rf&&
@@ -177,14 +173,31 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
       for(int j=dbase(M,p);j<dbase(M,p+1);j++)if(dut.mret[j]&&!dut.merr[j])begin
         commits[p]++;context_ret[j]++;ret_total++;
       end
-      if(tx[p].awvalid&&rx[p].awready)aw_count[tx[p].aw.id[5:3]]++;
-      if(rx[p].bvalid&&tx[p].bready)b_count[rx[p].b.id[5:3]]++;
+      if(tx[p].awvalid&&rx[p].awready)begin
+        bit tail_store;
+        tail_store=testname=="W3"&&tx[p].aw.addr>=64'h3b00000&&tx[p].aw.addr<64'h3b00000+384*V;
+        w3_tail_id[p][tx[p].aw.id]<=tail_store;
+        aw_count[tx[p].aw.id[5:3]]++;
+        if(tail_store)begin
+          if(tx[p].aw.id[5:3]!=0)$fatal(1,"W3 second STORE attributed to wrong channel");
+          w3_tail_aw++;
+        end
+      end
+      if(rx[p].bvalid&&tx[p].bready)begin
+        b_count[rx[p].b.id[5:3]]++;
+        if(w3_tail_id[p][rx[p].b.id])w3_tail_b++;
+      end
     end
     for(int c=0;c<M;c++)begin
       if(ev[16+c]&&commits[c]<goal_vec)$fatal(1,"LOAD event before last native retire");
-      if(ev[24+c]&&(commits[c]<2*goal_vec||!aw_count[c]||aw_count[c]!=b_count[c]))
-        $fatal(1,"STORE event before B responses/native gather");
+      if(ev[24+c]&&(commits[c]<2*goal_vec||
+         aw_count[c]<=(c==0?w3_tail_aw:0)||
+         aw_count[c]-(c==0?w3_tail_aw:0)!=b_count[c]-(c==0?w3_tail_b:0)))
+        $fatal(1,"STORE event before B responses/native gather channel=%0d AW/B=%0d/%0d tail=%0d/%0d retires=%0d",c,aw_count[c],b_count[c],w3_tail_aw,w3_tail_b,commits[c]);
     end
+    if(testname=="W3"&&ev[49]&&
+       (!w3_tail_aw||w3_tail_aw!=w3_tail_b||commits[0]<2*goal_vec+2*384))
+      $fatal(1,"W3 second STORE before last native retire/B: tail AW/B=%0d/%0d retires=%0d",w3_tail_aw,w3_tail_b,commits[0]);
     cycle<=cycle+1;if(cycle>500000)$fatal(1,"timeout case=%s events=%h isolation=%b",testname,ev,iso);
   end
   task automatic mmio(input int a,input logic [31:0] x,input int expect_b=0);
@@ -232,16 +245,37 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
     nw=(bits+width-1)/width;nbytes=nw*(width/8);image_bytes[ch]=nbytes;
     if(bits>$bits(bufbits)||7+nw>(wide?lpu_pkg::dma_mixed_mxm_imem_depth(V):lpu_pkg::dma_mixed_mem_imem_depth(V)))$fatal(1,"image geometry");
     for(int n=0;n<nbytes;n++)dram.put(src+n,bufbits[8*n+:8]);
-    for(int k=0;k<4;k++)begin
-      d='0;d.opcode=(k==3)?ARM_SLOT_SWAP:8'(k);d.hem=ch/(NI/2);d.slot=slot;
-      d.kind=wide?12:0;d.queue_id=wide?0:BK;d.base=7;d.words=nw;d.addr=src;d.fmt128=wide;d.bytes=nbytes;
-      d.signal_id=k==3?(8'h80|8'(ch)):0;
+    for(int k=0;k<2;k++)begin
+      d='0;d.opcode=k?END_PROGRAM:LOAD_IMEM;d.hem=ch/IL;
+      d.kind=wide?7:0;d.queue_id=wide?mx_id(ch):bank_id(ch);d.base=7;d.words=nw;d.addr=src;d.fmt128=wide;d.bytes=nbytes;
+      d.signal_id=k==1?(8'h80|8'(ch)):0;
       for(int n=0;n<32;n++)dram.put(ring_base(1,ch)+32*((seq+k)&15)+n,d[n*8+:8]);
     end
   endtask
+  task automatic start_segment();
+    logic [31:0] st,ff;
+    for(int k=0;k<30000;k++)begin
+      read_csr('h24,st);
+      if(st[3])begin read_csr('h28,ff);$fatal(1,"segment rejected: first fault %h",ff);end
+      if(st[0])begin
+        // The first parameter load is scheduled at cycle zero. Its operand must
+        // already have traversed the physical SRF columns when START is accepted.
+        if(testname inside {"W1","W3","W5","W5_REF","FU_LOCAL","FU_LUT_COLLISION"})begin
+          preload_param_stream=1;repeat(2*F+3*T+4)@(negedge clk);
+        end
+        mmio('h20,1);preload_param_stream=0;return;
+      end
+    end
+    $fatal(1,"segment never ready");
+  endtask
+  task automatic next_segment();
+    wait(dut.prog_done);mmio('h20,2);
+  endtask
   task automatic check_image(int ch,bit slot);
-    while(launches[ch]<(1+int'(slot))*NCX)@(negedge clk);
-    if(flip_count[ch]!=1+int'(slot))$fatal(1,"missing instruction execution ch=%0d",ch);
+    int epoch,goal;epoch=slot?2:1;goal=epoch*NCX;
+    $display("CHECK_ISSUE ch=%0d epoch=%0d goal=%0d starts=%0d issued=%0d cycle=%0d",ch,epoch,goal,flip_count[ch],launches[ch],cycle);
+    while(launches[ch]<goal)@(negedge clk);
+    if(flip_count[ch]!==epoch||launches[ch]!==goal)$fatal(1,"wrong execution count ch=%0d epoch=%0d starts=%0d issued=%0d required=%0d",ch,epoch,flip_count[ch],launches[ch],goal);
   endtask
   task automatic data_pair(int ch,bit indexed,int count_v,int offset=0);
     d_desc_t d;int src,dst,idx,actual;
@@ -430,15 +464,16 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
     if(ev[48])$fatal(1,"receipt before actual event");
     // PRIME a real bank while two other queues wait. Only their receipt may START it.
     config_ring(1,0);image(0,0,0,0);
-    begin i_desc_t swap_d;for(int j=0;j<32;j++)swap_d[8*j+:8]=dram.getb(ring_base(1,0)+96+j);
-      swap_d.dep_id='hb0;for(int j=0;j<32;j++)dram.put(ring_base(1,0)+96+j,swap_d[8*j+:8]);end
-    mmio(ring_addr(1,0)+16,4);cq(1,0,3);repeat(16)@(negedge clk);
+    begin i_desc_t swap_d;for(int j=0;j<32;j++)swap_d[8*j+:8]=dram.getb(ring_base(1,0)+32+j);
+      swap_d.dep_id='hb0;for(int j=0;j<32;j++)dram.put(ring_base(1,0)+32+j,swap_d[8*j+:8]);end
+    mmio(ring_addr(1,0)+16,2);cq(1,0,1);repeat(16)@(negedge clk);
     if(flip_count[0]!=0||launches[0]!=0)$fatal(1,"slot issued before its QCTL receipt");
     // Use another I-ring SIGNAL descriptor, not a forced QCTL input.
     begin i_desc_t x;x='0;x.opcode=SIGNAL_EVENT;x.hem=1;x.signal_id='ha8;
       for(int j=0;j<32;j++)dram.put(ring_base(1,NI-1)+j,x[j*8+:8]);end
-    config_ring(1,NI-1);mmio(ring_addr(1,NI-1)+16,1);
-    cq(1,NI-1,1);cq(1,0,4);check_image(0,0);do read_csr('h4134,n);while(n!=1);
+    begin i_desc_t x;x='0;x.hem=1;x.opcode=END_PROGRAM;for(int j=0;j<32;j++)dram.put(ring_base(1,NI-1)+32+j,x[8*j+:8]);end
+    config_ring(1,NI-1);mmio(ring_addr(1,NI-1)+16,2);
+    cq(1,NI-1,2);cq(1,0,2);start_segment();check_image(0,0);do read_csr('h4134,n);while(n!=1);
     read_csr('h4138,n);if(n!==31)$fatal(1,"receipt tag");read_csr('h413c,n);
     if(n!==9||!ev[48]||dut.qctl_fault_o)$fatal(1,"receipt epoch/release");
     mmio('h4120,8);mmio('h412c,32'h80003400,2); // same tag, stale generation
@@ -454,12 +489,12 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
   // Eight real bank READ programs supply one quantized weight plane, its BF16
   // scale and zero point, and two BF16 activation pairs to MXM0.
   localparam int TOKENS=512;
-  int pf_pos,pf_output[T],pf_computes,pf_bg,pf_shadow;
+  int ipos[NI],published[NI];int pf_pos,pf_output[T],pf_computes,pf_bg,pf_shadow;
   logic [7:0] pf_byte[8]='{8'h01,8'h80,8'h3f,8'h00,8'h00,8'h40,8'h40,8'h40};
   always @(posedge clk)if(rst&&testname=="W3_PREFILL")begin
     if(dut.gen_hemisphere[0].u_half.launch[6])pf_computes++;
     if(pf_computes>0&&pf_computes<TOKENS&&|(dut.weight_wave&dut.mreq&dut.mready))pf_bg++;
-    if(pf_computes>0&&pf_computes<TOKENS&&iv[0]&&ir[0]&&meta[0].slot)pf_shadow++;
+    if(dut.program_running_o&&(|iv))pf_shadow++;
     if(|{dut.half_frontend_fault,dut.half_conflict,dut.mxm_fault_o,dut.mem_fault_o})
       $fatal(1,"prefill hardware fault cycle=%d compute=%d",cycle,pf_computes);
     for(int t=0;t<T;t++)if(dut.gen_hemisphere[0].u_half.gen_mxm[0].g_native.u_execution.rv[t])begin
@@ -473,12 +508,26 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
       pf_output[t]++;
     end
   end
+  task automatic init_program_rings();
+    for(int i=0;i<NI;i++)begin config_ring(1,i);mmio(ring_addr(1,i)+8,6);end
+  endtask
+  task automatic append_ins(int l,input i_desc_t d);
+    for(int j=0;j<32;j++)dram.put(ring_base(1,l)+32*(ipos[l]%64)+j,d[j*8+:8]);ipos[l]++;pf_pos++;
+  endtask
   task automatic ientry(input i_desc_t d);
-    for(int j=0;j<32;j++)dram.put(ring_base(1,0)+32*(pf_pos%64)+j,d[j*8+:8]);pf_pos++;
+    append_ins(IL*int'(d.hem)+owner(IL,d.kind,d.queue_id),d);
+  endtask
+  task automatic publish_images();
+    for(int i=0;i<NI;i++)if(ipos[i]!=published[i])begin
+      i_desc_t x;x='0;x.hem=i/IL;x.opcode=END_PROGRAM;append_ins(i,x);
+      mmio(ring_addr(1,i)+16,ipos[i]);published[i]=ipos[i];
+    end
+    for(int i=0;i<NI;i++)if(ipos[i]!=0)cq(1,i,ipos[i]);
+    start_segment();
   endtask
   task automatic warm_kernel(input int kind,id,slot,inst,due,reps);
     int src,w,p,nb,ob,qk,nw;logic [1023:0] packet;i_desc_t d;
-    w=kind?128:96;qk=kind==1?0:kind==3?1:kind==2?2:kind==12?3:4;
+    w=kind?128:96;qk=kind==1?0:kind==3?1:kind==2?2:kind==7?3:4;
     nb=kind?lpu_mxm_isa_pkg::macro_native_bits(qk):32;ob=kind?lpu_mxm_isa_pkg::macro_operand_bits(qk):RBITS;
     src='hc00000+256*pf_pos;packet='0;packet[27:0]=kind?21:23;p=w+3;
     packet[p+:32]=due;p+=32;if(!kind)packet[p+:RBITS]=4;p+=ob;
@@ -486,24 +535,9 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
     packet[p+:32]=reps;packet[p+32+:32]=1;packet[p+96+:32]=1;packet[p+128+:32]=1;
     packet[p+192+:2]=kind?0:1;p+=194;nw=(p+w-1)/w;
     for(int j=0;j<nw*(w/8);j++)dram.put(src+j,packet[j*8+:8]);
-    d='0;d.kind=4'(kind);d.queue_id=8'(id);d.slot=1'(slot);d.fmt128=kind!=0;
+    d='0;d.kind=4'(kind);d.queue_id=8'(id);d.fmt128=kind!=0;
     d.base=3;d.words=16'(nw);d.bytes=nw*(w/8);d.addr=64'(src);
-    for(int k=0;k<3;k++)begin d.opcode=8'(k);ientry(d);end
-  endtask
-  task automatic arm_kernel(input int kind,id,slot,dep);
-    i_desc_t d;d='0;d.kind=4'(kind);d.queue_id=8'(id);d.slot=1'(slot);
-    d.opcode=ARM_SLOT_SWAP;d.dep_id=dep<0?0:8'h80|8'(dep);ientry(d);
-  endtask
-  // Wait for every ARM header (including those behind the first WAIT) to
-  // reach the actual descriptor FIFO; CSR polls are not part of the calendar.
-  task automatic fetch_until(input int tail);
-    logic [31:0] h;mmio(ring_addr(1,0)+16,tail);
-    do read_csr(ring_addr(1,0)+12,h);while(h!=tail);
-  endtask
-  task automatic release_at(input int event_n,start_edge);
-    while(cycle<start_edge)@(posedge clk);
-    if(cycle!=start_edge)$fatal(1,"host missed scheduled event %d",event_n);
-    mmio('h4000,1<<event_n);
+    d.opcode=LOAD_IMEM;ientry(d);
   endtask
   // Product rings, real DDR bursts and local iMEMs. No force or internal command injection.
   int vx_dispatch,vx_exec,vx_writes,tr_count[T][2],rot_count[T][2];
@@ -544,8 +578,8 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
     if(dut.vxm_fault_o || |dut.sxm_fault_o || |dut.half_frontend_fault)begin
       if(testname=="FU_LUT_COLLISION" && lut_program && lut_overlap && dut.vxm_fault_o)begin
         $display("PASS scope=DMA_boundary case=FU_LUT_COLLISION M=%0d T=%0d same_lane_bank_lookup=2 rejected=1",M,T);$finish;
-      end else $fatal(1,"local FU fault queue=%h bundle=%b ctrl=%b exec=%b tile=%h lut=%h overlap=%b reads=%d",
-        `VX.queue_fault,`VX.bundle_fault_q,`VX.controller_fault,`VX.execution_fault,`VX.u_execution.tile_fault,
+      end else $fatal(1,"local FU fault schedule=%0d SXM=%h half=%h queue=%h bundle=%b ctrl=%b exec=%b tile=%h lut=%h overlap=%b reads=%d",
+        dut.schedule_cycle,dut.sxm_fault_o,dut.half_frontend_fault,`VX.queue_fault,`VX.bundle_fault_q,`VX.controller_fault,`VX.execution_fault,`VX.u_execution.tile_fault,
         `VX.u_execution.tile_lut_fault,lut_overlap,lut_reads);
     end
     `undef VX
@@ -555,7 +589,7 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
     int src;i_desc_t d;src='h190000+256*pf_pos;
     for(int j=0;j<12;j++)begin dram.put(src+j,first_word[j*8+:8]);dram.put(src+12+j,second_word[j*8+:8]);end
     d='0;d.kind=4'(kind);d.queue_id=8'(q);d.base=3;d.words=2;d.bytes=24;d.addr=src;
-    for(int k=0;k<3;k++)begin d.opcode=8'(k);ientry(d);end
+    d.opcode=LOAD_IMEM;ientry(d);
   endtask
   task automatic local_fus();
     logic [95:0] w;logic [53:0] bundle;
@@ -563,23 +597,23 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
     @(negedge clk);lut_cfg=1;@(negedge clk);lut_cfg=0;lut_wr=1;@(negedge clk);lut_wr=0;
     // Program RECIP[0] once with slope 0, intercept 0.5 (UQ1.15).
     lut_zero_entry=1;lut_wr=1;@(negedge clk);lut_wr=0;lut_zero_entry=0;
-    config_ring(1,0);mmio(ring_addr(1,0)+8,6);
+    init_program_rings();
     w=0;w[3+:32]=2;w[37+:6]=4;w[43+:6]=40;w[49]=1;w[52+:2]=1;w[56+:11]=1;w[67+:8]=7;
     local_image(5,0,96'h17,w);
     w=0;w[3+:32]=2;w[37+:12]={6'd14,6'd34};w[49]=1;w[50+:2]=2'(T-1);w[52+:2]=1;w[56+:11]=2;
     local_image(6,0,96'h17,w);
-    arm_kernel(5,0,0,-1);
+
     for(int q=0;q<8;q++)begin bundle=0;bundle[6:4]=q==0?6:0;bundle[9:7]=q==0?6:1;
       bundle[12:11]=1;bundle[18:17]=2;bundle[50:19]=3;bundle[13]=q==7;
       local_image(4,q,96'd49,{8'b0,32'h3f800000,bundle,2'b0});end
-    arm_kernel(4,0,0,-1);mmio(ring_addr(1,0)+16,pf_pos);cq(1,0,pf_pos);
+    publish_images();
     repeat(130)@(negedge clk);
     if(vx_dispatch!=1||vx_exec!=3||vx_writes!=12*T||lut_seen!=='1||dut.program_running_o)
       $fatal(1,"local VXM dispatch=%d executes=%d writes=%d LUT=%h",vx_dispatch,vx_exec,vx_writes,lut_seen);
     foreach(tr_count[t,p])if(tr_count[t][p]!=16||rot_count[t][p]!=3)$fatal(1,"local SXM output counts");
     // Reload all eight iMEMs, without a second configuration or LUT write.
     // Q7 computes RECIP(1.0) using the deliberately non-mathematical entry.
-    lut_program=1;
+    next_segment();lut_program=1;
     if(testname=="FU_LOCAL")begin
       // Mirrored physical chains share one function read per lane. Feed chain
       // 0 normal FP16 1.0, chain 1 +Inf (direct reciprocal +0, no SRAM read).
@@ -593,10 +627,16 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
       end
       mmio(ring_addr(0,0)+16,4);cq(0,0,4);
       for(int k=0;k<4;k++)begin
-        warm_kernel(0,k,0,(4<<15)|(1<<8)|((k<2?k:k+14)<<3),0,16000);
-        arm_kernel(0,k,0,-1);
+        warm_kernel(0,k,0,(4<<15)|(1<<8)|((k<2?k:k+14)<<3),0,100);
+
       end
-      mmio(ring_addr(1,0)+16,pf_pos);cq(1,0,pf_pos);repeat(32)@(negedge clk);
+    end
+    for(int q=0;q<8;q++)begin bundle=0;bundle[3:0]=q==7?7:0;
+      bundle[6:4]=q==0?(testname=="FU_LOCAL"?4:6):0;bundle[9:7]=q==0?6:1;
+      bundle[12:11]=1;bundle[18:17]=2;bundle[50:19]=1;bundle[13]=q==7;
+      local_image(4,q,96'd49,{8'b0,32'h3f800000,bundle,2'b0});end
+    publish_images();
+    if(testname=="FU_LOCAL")begin wait(dut.schedule_cycle==32);@(negedge clk);
       // The physical head mapping is stage=2*block, stream=4*block.
       // Check the actual west input to the VXM before relying on the data.
       for(int t=0;t<T;t++)for(int k=0;k<4;k++)begin
@@ -607,35 +647,28 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
             dut.mem_to_vxm_west_valid[t*32+sr],dut.mem_to_vxm_west_data[(t*32+sr)*64+:64],expected);
       end
     end
-    for(int q=0;q<8;q++)begin bundle=0;bundle[3:0]=q==7?7:0;
-      bundle[6:4]=q==0?(testname=="FU_LOCAL"?4:6):0;bundle[9:7]=q==0?6:1;
-      bundle[12:11]=1;bundle[18:17]=2;bundle[50:19]=1;bundle[13]=q==7;
-      local_image(4,q,96'd49,{8'b0,32'h3f800000,bundle,2'b0});end
-    arm_kernel(4,0,0,-1);mmio(ring_addr(1,0)+16,pf_pos);cq(1,0,pf_pos);
     repeat(160)@(negedge clk);
-    if(vx_dispatch!=2||vx_exec!=4||vx_writes!=16*T||lut_reads==0||lut_overlap||lut_seen!=='1||dut.gen_vxm_execution.vrun || testname!="FU_LOCAL")
-      $fatal(1,"second LUT dispatch=%d executes=%d writes=%d reads=%d busy=%d overlap=%d",vx_dispatch,vx_exec,vx_writes,lut_reads,dut.gen_vxm_execution.vrun,lut_overlap);
+    if(vx_dispatch!=2||vx_exec!=4||vx_writes!=16*T||lut_reads==0||lut_overlap||lut_seen!=='1||dut.program_running_o || testname!="FU_LOCAL")
+      $fatal(1,"second LUT dispatch=%d executes=%d writes=%d reads=%d busy=%d overlap=%d",vx_dispatch,vx_exec,vx_writes,lut_reads,dut.program_running_o,lut_overlap);
     $display("PASS scope=DMA_boundary case=FU_LOCAL M=%0d T=%0d rings=%0d VXM_FP16=%0d retained_RECIP=0.5 LUT=%h",M,T,pf_pos,vx_writes,lut_seen);
   endtask
   // Real ring-loaded diagonal MEM -> SR -> rotate -> diagonal MEM -> DDR.
   task automatic local_diagonal();
     localparam int SRC='h210000,DST='h220000,OUT='h230000;
     d_desc_t d;logic [95:0] w;
-    config_ring(1,0);mmio(ring_addr(1,0)+8,6);config_ring(0,0);
+    init_program_rings();config_ring(0,0);
     for(int r=0;r<T;r++)for(int t=0;t<T;t++)for(int b=0;b<8;b++)begin
       dram.put(SRC+r*V+t*8+b,8'(3+37*r+9*t+b));dram.put(DST+r*V+t*8+b,8'hca);
     end
     d='0;d.opcode=DIRECT_LOAD;d.count=T;d.stride=V;d.row=4;d.row_step=1;d.stream=32-waves(M);d.addr=SRC;
     put_desc(0,0,d);d.bank=1;d.addr=DST;put_desc(0,1,d);
     mmio(ring_addr(0,0)+16,2);cq(0,0,2);
-    warm_kernel(0,0,0,(4<<15)|(4<<3)|5,0,2048);arm_kernel(0,0,0,-1);
-    mmio(ring_addr(1,0)+16,pf_pos);cq(1,0,pf_pos);repeat(32)@(negedge clk);
-    w=0;w[3+:32]=2;w[37+:12]={6'd53,6'd4};w[50+:2]=2'(T-1);
+    warm_kernel(0,0,0,(4<<15)|(4<<3)|5,0,2048);
+    w=0;w[3+:32]=32;w[37+:12]={6'd53,6'd4};w[50+:2]=2'(T-1);
     w[52+:2]=1;w[56+:11]=1023;
-    local_image(6,0,96'h17,w);arm_kernel(6,0,0,-1);
-    mmio(ring_addr(1,0)+16,pf_pos);cq(1,0,pf_pos);repeat(32)@(negedge clk);
-    warm_kernel(0,1,0,(4<<15)|(1<<8)|(21<<3)|6,0,1);arm_kernel(0,1,0,-1);
-    mmio(ring_addr(1,0)+16,pf_pos);cq(1,0,pf_pos);repeat(32)@(negedge clk);
+    local_image(6,0,96'h17,w);
+    warm_kernel(0,1,0,(4<<15)|(1<<8)|(21<<3)|6,96,1);
+    publish_images();wait(dut.prog_done);
     d.opcode=DIRECT_STORE;d.addr=OUT;put_desc(0,2,d);
     dram.put(OUT-1,13);dram.put(OUT+V*T,74);mmio(ring_addr(0,0)+16,3);cq(0,0,3);
     for(int r=0;r<T;r++)for(int t=0;t<T;t++)for(int b=0;b<8;b++)begin
@@ -649,37 +682,34 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
   endtask
   task automatic prefill();
     d_desc_t d;int n,first,last,base,first_out;longint unsigned r0,w0;
-    config_ring(0,0);config_ring(0,1);config_ring(1,0);mmio(ring_addr(1,0)+8,6);
+    config_ring(0,0);config_ring(0,1);init_program_rings();
     for(int b=0;b<8;b++)begin
       d='0;d.opcode=DIRECT_LOAD;d.bank=7'(b);d.row=4;d.row_step=1;d.count=1;d.stride=V;d.stream=31;
       d.addr='h900000+256*b;
       for(int j=0;j<V;j++)dram.put(d.addr+j,pf_byte[b]);put_desc(0,b,d);
     end
     mmio(ring_addr(0,0)+16,8);cq(0,0,8);
-    for(int b=0;b<8;b++)begin warm_kernel(0,b,0,(4<<15)|(b<<3),0,16000);arm_kernel(0,b,0,-1);end
-    warm_kernel(12,0,0,0,0,1);arm_kernel(12,0,0,-1);
-    warm_kernel(1,0,0,0,96,1);warm_kernel(2,0,0,0,64,T*8);
-    warm_kernel(3,0,0,8,256,TOKENS);warm_kernel(13,0,0,0,224+4*T+7,TOKENS);
-    mmio(ring_addr(1,0)+16,pf_pos);cq(1,0,pf_pos);
-    mmio('h2800,7);mmio('h2808,1);mmio('h2840,1<<12);
-    d='0;d.opcode=BG_WEIGHT_LOAD;d.addr='h1b00000;d.count=700;d.stride=V;d.bank=12;d.row=16;d.row_step=1;
-    d.stream=31;d.ext={64'd200000,64'd0,64'd3,64'd7};d.dep_id='h8c;d.signal_id='hb0;
-    for(int j=0;j<700*V;j++)dram.put(d.addr+j,pat(d.addr+j));put_desc(1,0,d);
-    d.opcode=DIRECT_STORE;d.addr='h3b00000;d.dep_id='hb0;d.signal_id=0;put_desc(1,1,d);mmio(ring_addr(0,1)+16,2);
-    arm_kernel(1,0,0,10);arm_kernel(2,0,0,11);arm_kernel(3,0,0,12);arm_kernel(13,0,0,13);
-    fetch_until(pf_pos);first=cycle;r0=rb;w0=wb;
-    release_at(10,first+4);release_at(11,first+36);release_at(12,first+68);release_at(13,first+100);
-    while(!pf_computes)@(posedge clk);
-    // Shadow computation changes the activation pair from BF16 2 to BF16 3.
-    warm_kernel(3,0,1,12,96,TOKENS);warm_kernel(13,0,1,0,64+4*T+7,TOKENS);
-    mmio(ring_addr(1,0)+16,pf_pos);cq(1,0,pf_pos);
-    while(pf_output[T-1]<TOKENS)@(posedge clk);
-    first_out=cycle;
-    arm_kernel(3,0,1,14);arm_kernel(13,0,1,15);fetch_until(pf_pos);base=cycle;
-    release_at(14,base+4);release_at(15,base+36);cq(1,0,pf_pos);
-    while(pf_output[T-1]<2*TOKENS)@(posedge clk);cq(0,1,2);last=cycle;
+    for(int epoch=0;epoch<2;epoch++)begin
+      for(int b=0;b<8;b++)warm_kernel(0,b,0,(4<<15)|(b<<3),0,1024);
+      warm_kernel(7,0,0,0,0,1);
+      warm_kernel(1,0,0,0,96,1);warm_kernel(2,0,0,0,96,T*8);
+      warm_kernel(3,0,0,epoch?12:8,320,TOKENS);
+      warm_kernel(8,0,0,0,320+4*T+7,TOKENS);
+      if(epoch==0)begin
+        mmio('h2800,7);mmio('h2808,1);mmio('h2840,1<<12);
+        d='0;d.opcode=BG_WEIGHT_LOAD;d.addr='h1b00000;d.count=700;d.stride=V;d.bank=12;d.row=16;d.row_step=1;
+        d.stream=31;d.ext={64'd200000,64'd0,64'd3,64'd7};d.dep_id='h8c;d.signal_id='hb0;
+        for(int j=0;j<700*V;j++)dram.put(d.addr+j,pat(d.addr+j));put_desc(1,0,d);
+        d.opcode=DIRECT_STORE;d.addr='h3b00000;d.dep_id='hb0;d.signal_id=0;put_desc(1,1,d);mmio(ring_addr(0,1)+16,2);
+        first=cycle;r0=rb;w0=wb;
+      end
+      publish_images();
+      if(epoch==0)begin wait(pf_computes!=0);mmio('h4000,1<<12);end
+      wait(pf_output[T-1]==TOKENS*(epoch+1));if(!epoch)begin first_out=cycle;next_segment();end
+    end
+    cq(0,1,2);last=cycle;
     foreach(pf_output[t])if(pf_output[t]!=2*TOKENS)$fatal(1,"partial output column %d",t);
-    if(pf_computes!=2*TOKENS||!pf_bg||!pf_shadow||!ev[48]||iso!=0)$fatal(1,"prefill missing compute/BG/shadow overlap");
+    if(pf_computes!=2*TOKENS||!pf_bg||pf_shadow||!ev[48]||iso!=0)$fatal(1,"prefill missing compute/BG overlap or unexpected concurrent instruction write");
     for(int j=0;j<700*V;j++)if(dram.getb('h3b00000+j)!==pat('h1b00000+j))$fatal(1,"prefill background weight byte %d",j);
     latency.sort();n=latency.size();if(n==0)$fatal(1,"no physical program AR");
     $display("PREFILL_METRICS M=%0d T=%0d tokens=%0d FP32_checked=%0d phase0_end=%0d cycles=%0d DDR_R_B=%0d DDR_W_B=%0d I_AR_RLAST_P95=%0d P99=%0d BG_overlap_issues=%0d shadow_writes=%0d",M,T,2*TOKENS,16*T*TOKENS,first_out,last-first,rb-r0,wb-w0,latency[(95*n+99)/100-1],latency[(99*n+99)/100-1],pf_bg,pf_shadow);
@@ -747,25 +777,21 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
     $display("PASS scope=DMA_boundary case=D_ORDER M=%0d T=%0d younger_ret=%0d blocked_head_CQ=0 in_order=3",M,T,N);
   endtask
   task automatic recover_loader();
-    logic [31:0] s;int accepted;goal_vec=128;
-    config_ring(1,0);config_ring(0,0);image(0,0,0,0);data_pair(0,0,goal_vec);
-    mmio(ring_addr(1,0)+16,4);cq(1,0,4);mmio(ring_addr(0,0)+16,2);
-    mmio(ring_addr(1,0)+28,BK);mmio('h4010,1);
-    accepted=ireqs;image(0,4,1,0);mmio(ring_addr(1,0)+16,5);
-    while(ireqs==accepted)@(negedge clk);
-    mmio(ring_addr(1,0)+40,1,2);mmio(ring_addr(1,0)+36,1);cq(1,0,5,1);
-    read_csr(ring_addr(1,0)+32,s);
-    if(s[5:3]!=6||s[2:0]!=5||!s[8]||!dut.miu_irq_o||iso!=0)$fatal(1,"in-flight cancel escaped its slot");
-    mmio('h4014,1);mmio(ring_addr(1,0)+36,1,2);
-    // Valid bus response carrying a malformed packed header. The real decoder
-    // must reject PRIME; an AXI-only checker cannot detect this error.
-    image(0,5,1,0);dram.put('h408ff3+11,8'h80);mmio(ring_addr(1,0)+16,8);cq(1,0,8,2);
-    read_csr(ring_addr(1,0)+32,s);
-    if(s[5:3]!=6||s[2:0]!=5||!s[8]||!dut.miu_irq_o||flip_count[0]!=1)$fatal(1,"bad packed header published");
-    image(0,8,1,0);mmio(ring_addr(1,0)+16,12);cq(1,0,12,2);check_image(0,1);
-    cq(0,0,2);check_data(0,0,goal_vec);mmio(ring_addr(1,0)+40,1);cq(1,0,0);
-    read_csr(ring_addr(1,0)+32,s);if(s[7:6]!=3||s[5:3]!=5||iso!=0)$fatal(1,"ring reset changed active slot");
-    $display("PASS scope=DMA_boundary case=I_RECOVERY M=%0d T=%0d canceled_after_AR=1 decoder_rejected=1 clean_reload=1",M,T);
+    logic [31:0] ff,hold_ff;int n;
+    config_ring(1,0);config_ring(0,0);goal_vec=64;data_pair(0,0,goal_vec);
+    image(0,0,0,0);begin i_desc_t x;for(int j=0;j<32;j++)x[j*8+:8]=dram.getb(ring_base(1,0)+j);
+      x.hem=1;for(int j=0;j<32;j++)dram.put(ring_base(1,0)+j,x[8*j+:8]);end
+    n=ireqs;mmio(ring_addr(0,0)+16,2);mmio(ring_addr(1,0)+16,2);cq(1,0,2,2);
+    read_csr('h28,ff);if(!ff[31]||ff[21:18]!=0||ff[17:10]!=bank_id(0)||ff[5:0]!=PROGRAM_FAULT_ROUTE||ireqs!=n)$fatal(1,"fault attribution/no-AR %h",ff);
+    read_csr('h28,hold_ff);if(ff!==hold_ff)$fatal(1,"unstable first fault");
+    mmio('h20,1,2);mmio('h20,2);
+    image(0,2,0,0);poison_addr='h400fe0;poison=1;mmio(ring_addr(1,0)+16,4);cq(1,0,4,4);
+    read_csr('h28,ff);if(!ff[31]||ff[5:0]!=PROGRAM_FAULT_DMA_RESPONSE||iso!=0)$fatal(1,"DDR error containment %h",ff);
+    poison=0;mmio('h20,2);image(0,4,0,0);dram.put('h400ff3+11,8'h80);
+    mmio(ring_addr(1,0)+16,6);wait(dut.first_fault.valid);mmio('h20,1,2);wait(dut.prog_quiet);mmio('h20,2);
+    image(0,6,0,0);mmio(ring_addr(1,0)+16,8);start_segment();check_image(0,0);
+    cq(0,0,2);check_data(0,0,goal_vec);
+    $display("PASS scope=DMA_boundary case=I_RECOVERY M=%0d T=%0d route/ddr/decode/reload",M,T);
   endtask
   task automatic test_data_errors();
     int nv,src,dst;nv=64;src='h10_0fe0;dst='h80_0ff0+(V==32?16:0);goal_vec=nv;
@@ -795,7 +821,7 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
     pure_read=testname=="W2";nvec=indexed?512/V:w5?384:256;goal_vec=nvec;
     ctl='0;ctl.br=1;ctl.rr=1;inj=0;poison=0;poison_b=0;poison_addr=0;
     banks='1;streams='1;repeat(5)@(negedge clk);rst=1;
-    read_csr(0,cap);if(cap!=={2'b0,ARM,1'b1,4'd2,4'(waves(M)),4'(NI),4'(M),4'(M-md0(M)),4'(md0(M)),4'(M)})
+    read_csr(0,cap);if(cap!=={2'b0,ARM,1'b0,4'd1,4'(waves(M)),4'(NI),4'(M),4'(M-md0(M)),4'(md0(M)),4'(M)})
       $fatal(1,"capability %h",cap);
     if(NODE>=0)begin pair_node();wait(1'b0);end
     read_csr(4,cap);if(cap!==32'(ARM?STEADY:AUTO_MODE))$fatal(1,"product reset MODE=%h",cap);
@@ -810,7 +836,7 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
     if(testname=="D_ORDER")begin ordered_load();$finish;end
     if(testname=="I_RECOVERY")begin recover_loader();$finish;end
     if(testname=="DATA_ERR")begin test_data_errors();$finish;end
-    if(use_i)for(int c=0;c<NI;c++)begin config_ring(1,c);image(c,0,0,c[0]);if(testname inside {"W1","W3"})image(c,4,1,c[0]);end
+    if(use_i)for(int c=0;c<NI;c++)begin config_ring(1,c);image(c,0,0,wide_lane(c));end
     if(use_d)for(int c=0;c<M;c++)begin config_ring(0,c);data_pair(c,indexed,nvec);end
     if(testname=="W3")begin
       d_desc_t x;
@@ -818,7 +844,7 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
       x='0;x.opcode=BG_WEIGHT_LOAD;x.addr='h1b00000;x.count=384;x.stride=V;x.row=5;x.row_step=1;
       x.stream=31;x.bank=12;x.ext={64'd200000,64'd0,64'd3,64'd7};x.dep_id='h80;x.signal_id='hb0;
       put_desc(0,2,x);for(int j=0;j<384*V;j++)dram.put(x.addr+j,pat(x.addr+j));
-      x.opcode=DIRECT_STORE;x.addr='h3b00000;x.dep_id='hb0;x.signal_id=0;put_desc(0,3,x);
+      x.opcode=DIRECT_STORE;x.addr='h3b00000;x.dep_id='hb0;x.signal_id='hb1;put_desc(0,3,x);
     end
     if(w5)begin streams='0;@(negedge clk);inj[0]=1;@(negedge clk);inj=0;
       // Fault enters the DDR model's R register first. Sample after the DUT's RID edge.
@@ -827,7 +853,7 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
     if(indexed)mmio('h10,1);
     @(negedge clk);first=cycle;rb0=rb;wb0=wb;
     if(use_d)for(int c=0;c<M;c++)mmio(ring_addr(0,c)+16,(testname=="W3"&&c==0)?4:(pure_read?1:2));
-    if(use_i)for(int c=0;c<NI;c++)mmio(ring_addr(1,c)+16,(testname inside {"W1","W3"})?8:4);
+    if(use_i)for(int c=0;c<NI;c++)mmio(ring_addr(1,c)+16,2);
     if(testname=="W3")mmio(4,BOOT);
     if(w5)begin
       @(negedge clk);hol_window=1;hol_start=cycle;streams=testname=="W5"?'0:'1;
@@ -837,19 +863,17 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
       $display("HOL_PRODUCT case=%s start=%0d physical_edges=%0d I_R_on_reserved=%0d",testname,hol_start,hol_edges,ireserved_window);
       if(hol_edges!=1000||ireserved_window==0)$fatal(1,"empty product I baseline during exact window");
     end
-    if(testname=="W5")begin
-      mmio('h4010,1);mmio(ring_addr(1,0)+28,BK);cq(1,0,4);image(0,4,1,0);poison_addr='h40_8fe0;poison=1;
-      mmio(ring_addr(1,0)+16,5);cq(1,0,5,1);
-      if(!slotfault[0][1]||flip_count[0]!=1||!g_observe[0].live||launches[0]>=NCX)
-        $fatal(1,"shadow fault did not occur during active execution");
-      read_csr(ring_addr(1,0)+32,cap);
-      if(!cap[31]||!cap[8]||cap[5:3]!=6||cap[2:0]!=5||!dut.program_running_o||!dut.miu_irq_o)
-        $fatal(1,"IRQ/target status did not isolate a bad shadow");
-      mmio('h4014,1);if(dut.miu_irq_o)$fatal(1,"sticky IRQ not cleared");
-      poison=0;image(0,5,1,0);mmio(ring_addr(1,0)+16,9);
+    if(use_i)begin
+      for(int c=0;c<NI;c++)cq(1,c,2);
+      start_segment();
+      for(int c=0;c<NI;c++)check_image(c,0);
+      if(testname inside {"W1","W3"})begin
+        next_segment();
+        for(int c=0;c<NI;c++)begin image(c,2,1,wide_lane(c));mmio(ring_addr(1,c)+16,4);end
+        for(int c=0;c<NI;c++)cq(1,c,4);
+        start_segment();for(int c=0;c<NI;c++)check_image(c,1);
+      end
     end
-    if(use_i)for(int c=0;c<NI;c++)
-      if(testname=="W5"&&c==0)cq(1,c,9,1);else cq(1,c,(testname inside {"W1","W3"})?8:4);
     if(use_d)for(int c=0;c<M;c++)cq(0,c,(testname=="W3"&&c==0)?4:(pure_read?1:2));
     @(negedge clk);last=cycle;rd_span=rb-rb0;wr_span=wb-wb0;iw_span=iwbeats?iw_last-iw_first+1:0;
     latency.sort();size=latency.size();
@@ -860,21 +884,20 @@ module miu_system_tb import lpu_miu_cfg_pkg::*; #(parameter int M=6,T=4,paramete
       for(int c=0;c<M;c++)mmio(ring_addr(0,c)+16,2);
       for(int c=0;c<M;c++)cq(0,c,2);
     end
-    if(use_i)for(int c=0;c<NI;c++)begin check_image(c,(testname inside {"W1","W3"})||(testname=="W5"&&c==0));if((testname inside {"W1","W3"})&&!overlap[c])$fatal(1,"no concurrent shadow preload");end
     if(use_d)for(int c=0;c<M;c++)check_data(c,indexed,nvec);
     if(testname=="W3")begin
-      if(!mode_checked||!bg_overlap||!ev[48])$fatal(1,"missing live mode switch or concurrent weight LOAD / actual MEM program");
+      if(!mode_checked||!bg_overlap||ev[49:48]!==2'b11)$fatal(1,"missing live mode switch or concurrent weight LOAD / actual MEM program");
       for(int j=0;j<384*V;j++)if(dram.getb('h3b00000+j)!==pat('h1b00000+j))$fatal(1,"mixed background page byte %d",j);
     end
     if(indexed&&!saw_index)$fatal(1,"no AR at device-indexed offset");
     if(use_i)repeat(3*T+8)@(negedge clk);
-    if(use_i && ({dut.half_frontend_fault,dut.half_conflict,dut.mxm_fault_o,dut.mem_fault_o}!=='0))$fatal(1,"FU execution/route fault");
+    if(use_i && ({dut.half_frontend_fault,dut.half_conflict,dut.mxm_fault_o,dut.mem_fault_o}!=='0))$fatal(1,"FU execution/route fault frontend=%h SR=%h MXM=%h MEM=%h schedule=%0d",dut.half_frontend_fault,dut.half_conflict,dut.mxm_fault_o,dut.mem_fault_o,dut.schedule_cycle);
     $display("PASS scope=DMA_boundary case=%s M=%0d T=%0d span=%0d cycles useful_GBps=%f instruction_AR_RLAST_samples=%0d p95=%0d p99=%0d reads_B=%0d writes_B=%0d",
       testname,M,T,last-first,((use_i?(image_bytes.sum())*((testname inside {"W1","W3"})?2:1):0)+(use_d?(pure_read?1:2)*M*nvec*V:0)+(testname=="W3"?2*384*V:0))/(2.0*(last-first)),
       size,p95,p99,rd_span,wr_span);
     if(testname=="W1")begin
       if(cold_begin<0||cold_end<=cold_begin||cold_wr==0)$fatal(1,"cold measurement incomplete");
-      $display("COLD_LOAD cycles=%0d image_B=%0d useful_GBps=%f target_write_stall_pct=%f",cold_end-cold_begin+1,image_bytes.sum(),image_bytes.sum()/(2.0*(cold_end-cold_begin+1)),100.0*cold_stall/(cold_stall+cold_wr));
+      $display("COLD_LOAD cycles=%0d image_B=%0d useful_GBps=%f relay_input_stall_pct=%f",cold_end-cold_begin+1,image_bytes.sum(),image_bytes.sum()/(2.0*(cold_end-cold_begin+1)),100.0*cold_stall/(cold_stall+cold_wr));
     end
     if(use_i)$display("I_WINDOW first_to_last_write_cycles=%0d payload_bytes=%0d",iw_span,(image_bytes.sum())*((testname inside {"W1","W3"})?2:1));
     if(HOL_VARIANT>=0)begin node_done=1;wait(1'b0);end

@@ -1,12 +1,11 @@
 rtl/core/lpu_pkg.sv
+rtl/icu/icu_program_load/lpu_program_load_pkg.sv
 rtl/queue/lpu_queue_fifo.sv
 rtl/dma_native/lpu_dma_data_channel.sv
 rtl/miu/lpu_miu_cfg_pkg.sv
 rtl/miu/lpu_miu_rx_pool.sv
 rtl/miu/lpu_miu.sv
 rtl/miu/lpu_miu_writer.sv
-rtl/miu/lpu_idma_engine.sv
-rtl/miu/lpu_miu_imem_pair.sv
 rtl/miu/lpu_miu_wave_bank.sv
 rtl/miu/lpu_miu_native_port.sv
 rtl/miu/lpu_miu_peer_ring.sv

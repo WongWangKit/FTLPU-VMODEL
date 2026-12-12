@@ -49,7 +49,9 @@ def command(case,workload):
         if parm("dut.u_miu_planes.NI")!=ni or parm("dut.u_miu_planes.ND")!=m:raise ValueError("engine counts")
         if str(b.lookupName("MOD_OK").value) not in ("1'b1","1"):raise ValueError("folded modulo self-check")
         for i in range(ni):
-            if parm(f"dut.u_miu_planes.g_loader[{i}].engine.OUT")!=8*m:raise ValueError("instruction flight limit")
+            if parm(f"dut.u_program_distribute.g_lane[{i}].relay.RELAY_COUNT")!=7 or parm(f"dut.u_program_distribute.g_lane[{i}].relay.BUFFER_DEPTH")!=2:
+                raise ValueError("instruction relay geometry")
+            if b.lookupName(f"dut.u_program_load.g_lane[{i}].path") is None:raise ValueError("missing instruction byte path")
         if parm("dut.u_miu_planes.Q")!=(832 if t==2 else 384):raise ValueError("target Q propagation")
         contexts=0
         for i in range(m):
@@ -63,14 +65,13 @@ def command(case,workload):
         if (b.lookupName("dut.u_miu_planes.weight.g_hw_expert.u_expert") is not None)!=bool(not arm):
             raise ValueError("expert route was not specialized")
         for h in range(2):
-            if parm(f"dut.gen_hemisphere[{h}].u_half.gen_sxm_execution.program_port.Q")!=2:
-                raise ValueError("two single-slot SXM queues required per hemisphere")
+            if b.lookupName(f"dut.gen_hemisphere[{h}].u_half.gen_sxm_execution.u_sxm_subsystem.g_queue[1].u_frontend.u_imem") is None:
+                raise ValueError("missing permute iMEM")
             path=f"dut.gen_hemisphere[{h}].u_half.u_mem_subsystem.multi_wave.waves_i"
             if parm(path+".L")!=w or parm(path+".S")!=16+t:raise ValueError("hemisphere wave geometry")
-            for tail in ("u_mem_subsystem.gen_miu_bank[0].target","g_queue[4].g_miu_icu.target"):
-                path=f"dut.gen_hemisphere[{h}].u_half."+tail
-                if parm(path+".S")!=2 or parm(path+".LANES")!=ni//2:raise ValueError("actual ICU slot / write port geometry")
-        if parm("dut.gen_vxm_execution.program_port.Q")!=8 or str(b.lookupName("dut.u_peer_subsystem.RING_ONLY").value)!="1'b1":
+            for tail in ("u_mem_subsystem.gen_bank[0].target.u_imem","g_queue[4].g_mxm_frontend.target.u_imem"):
+                if b.lookupName(f"dut.gen_hemisphere[{h}].u_half."+tail) is None:raise ValueError("missing physical iMEM "+tail)
+        if parm("dut.gen_vxm_execution.u_vxm_subsystem.IL")!=ni//2 or str(b.lookupName("dut.u_peer_subsystem.RING_ONLY").value)!="1'b1":
             raise ValueError("central VXM and peer specialization")
         print(f"STATIC M={m} T={t} ARM={arm} I={ni} D={m} D_contexts={contexts} W/hem={w} RX={rx//1024} KiB")
     return 0

@@ -1,5 +1,5 @@
 module lpu_miu_csr import lpu_miu_cfg_pkg::*; #(
-  parameter int M=MIU_AXI_PORTS,parameter bit ARM=ENABLE_SOC_ARM_CTRL,PP=ENABLE_IMEM_PINGPONG,
+  parameter int M=MIU_AXI_PORTS,parameter bit ARM=ENABLE_SOC_ARM_CTRL,
   localparam int NI=ni(M), N=NI+nd(M)+2
 )(
   input logic clk_i,rst_ni,
@@ -12,11 +12,13 @@ module lpu_miu_csr import lpu_miu_cfg_pkg::*; #(
   output logic [N-1:0] pending,output logic [N-1:0][63:0] desc_addr,
   input logic [N-1:0] fetched,completed,failed,
   output logic wx,output logic [15:0] wwa,wra,output logic [31:0] wwd,input logic wwbad,wrbad,input logic [31:0] wrd,
-  output logic [NI-1:0][11:0] inspect,input logic [NI-1:0][31:0] target_status,input logic [NI-1:0] ibusy,output wire [NI-1:0] icancel,output logic irq,
+  input lpu_program_load_pkg::fault_t first_fault,
+  input logic start_ready,prog_running,prog_done,prog_quiet,
+  output logic prog_start,prog_reset,rings_idle,irq,
   input logic q_enabled,input qin_t qfb,output qout_t qctl,
   input logic [63:0] events_set,output logic [63:0] events
 );
-  localparam bit [31:0] CAP={2'b00,ARM,PP,4'(PP?2:1),4'(waves(M)),4'(NI),
+  localparam bit [31:0] CAP={2'b00,ARM,1'b0,4'd1,4'(waves(M)),4'(NI),
                               4'(nd(M)),4'(M-md0(M)),4'(md0(M)),4'(M)};
   logic [31:0] irq_mask,irq_pending,raised;
   always_comb begin
@@ -46,7 +48,7 @@ module lpu_miu_csr import lpu_miu_cfg_pkg::*; #(
       default:return -1;
     endcase
   endfunction
-  for(genvar c=0;c<NI;c++)assign icancel[c]=have_a&&have_w&&ws==15&&wa==16'('h1024+64*c)&&wd==1&&ibusy[c];
+  always_comb begin rings_idle=1;for(int i=0;i<NI;i++)rings_idle&=tail[i]==cq[i];end
   for(genvar i=0;i<N;i++)begin
     localparam int SHIFT=(i>=NI&&i<NI+M)?6:5;
     assign pending[i]=head[i]!=tail[i];
@@ -72,14 +74,14 @@ module lpu_miu_csr import lpu_miu_cfg_pkg::*; #(
   always_ff @(posedge clk_i or negedge rst_ni)begin
     if(!rst_ni)begin
       have_a<=0;have_w<=0;bvalid<=0;rvalid<=0;bresp<=0;rresp<=0;rdata<=0;
-      inspect<=0;irq_mask<=0;irq_pending<=0;
+      prog_start<=0;prog_reset<=0;irq_mask<=0;irq_pending<=0;
       base<=0;head<=0;tail<=0;cq<=0;errors<=0;lg<=0;mode<=ARM ? STEADY : AUTO_MODE;override_mask<=0;
       custom_d<=M'((1<<md0(M))-1);custom_i<=~M'((1<<md0(M))-1);striped<=0;stripe_size<=0;
       stage_d<=M'((1<<md0(M))-1);stage_i<=~M'((1<<md0(M))-1);
       hi<=(M-md0(M))*2048;lo<=(M-md0(M))*512;events<=0;foreach(pmu[p])begin pmu[p]<=0;wpmu[p]<=0;end
     end else begin
       logic [63:0] set_sw,clear_sw;
-      set_sw=0;clear_sw=0;irq_pending<=irq_pending|raised;
+      set_sw=0;clear_sw=0;prog_start<=0;prog_reset<=0;irq_pending<=irq_pending|raised;
       for(int p=0;p<M;p++)begin pmu[p]<=pmu[p]+rd_fire[p];wpmu[p]<=wpmu[p]+wr_fire[p];end
       for(int i=0;i<N;i++)begin
         if(fetched[i]) head[i]<=head[i]+1;
@@ -102,12 +104,10 @@ module lpu_miu_csr import lpu_miu_cfg_pkg::*; #(
               0:if(idle && (wd & ((i>=NI&&i<NI+M)?63:31))==0)base[i][31:0]<=wd;else bresp<=2;
               4:if(idle)base[i][63:32]<=wd;else bresp<=2;
               8:if(idle&&wd inside {[1:16]})lg[i]<=wd[4:0];else bresp<=2;
-              16:if(lg[i]!=0 && wd-tail[i]<=((32'd1<<lg[i])-(tail[i]-head[i])) &&
+              16:if((i>=NI||(!prog_running&&!prog_start&&!prog_done))&&lg[i]!=0 && wd-tail[i]<=((32'd1<<lg[i])-(tail[i]-head[i])) &&
                   base[i]<=64'hffff_ffff_ffff_ffff-((64'd1<<lg[i])*((i>=NI&&i<NI+M)?64:32)-1))
                    tail[i]<=wd;else bresp<=2;
-              36:if(!(i<NI&&wd==1&&ibusy[i]))bresp<=2;
               40:if(idle&&wd==1)begin head[i]<=0;tail[i]<=0;cq[i]<=0;errors[i]<=0;end else bresp<=2;
-              28:if(i<NI&&wd[31:12]==0)inspect[i]<=wd[11:0];else bresp<=2;
               default:bresp<=2;
             endcase
           end // inactive ABI slots are RAZ/WI
@@ -119,6 +119,7 @@ module lpu_miu_csr import lpu_miu_cfg_pkg::*; #(
           'h8:stage_i<=wd[M-1:0];'hc:stage_d<=wd[M-1:0];
           'h10:if(wd[2:1]<3)begin striped<=wd[0];stripe_size<=wd[2:1];end else bresp<=2;
           'h14:if(wd>lo)hi<=wd;else bresp<=2;'h18:if(wd<hi)lo<=wd;else bresp<=2;
+          'h20:if(wd==1&&start_ready)prog_start<=1;else if(wd==2&&prog_quiet&&!prog_running)prog_reset<=1;else bresp<=2;
           'h4000:set_sw[31:0]=wd;'h4004:set_sw[63:32]=wd;
           'h4010:irq_mask<=wd;'h4014:irq_pending<=(irq_pending&~wd)|raised;
           'h4008:clear_sw[31:0]=wd;'h400c:clear_sw[63:32]=wd;
@@ -126,6 +127,8 @@ module lpu_miu_csr import lpu_miu_cfg_pkg::*; #(
         endcase
       end
       events<=(events&~clear_sw)|set_sw|events_set|released;
+      // Segment events are hardware-owned levels; software cannot forge READY/DONE.
+      events[63:62]<=prog_reset?2'b0:{prog_done,start_ready};
       if(arvalid&&arready)begin
         int i; i=ring(araddr);rvalid<=1;rresp<=0;rdata<=0;
         if(araddr[1:0]!=0)rresp<=2;
@@ -135,13 +138,13 @@ module lpu_miu_csr import lpu_miu_cfg_pkg::*; #(
           if(i>=0)case(araddr[5:0])
             0:rdata<=base[i][31:0];4:rdata<=base[i][63:32];8:rdata<=lg[i];12:rdata<=head[i];
             16:rdata<=tail[i];20:rdata<=cq[i];24:rdata<=errors[i];
-            28:if(i<NI)rdata<=32'(inspect[i]);else rresp<=2;
-            32:if(i<NI)rdata<=target_status[i];else rresp<=2;
             default:rresp<=2;
           endcase
         end else case(araddr)
           0:rdata<=CAP;4:rdata<={23'b0,override_mask,5'b0,mode};8:rdata<=i_mask;12:rdata<=d_mask;
           16:rdata<={29'b0,stripe_size,striped};20:rdata<=hi;24:rdata<=lo;28:rdata<=isolated;
+          'h24:rdata<={28'd0,first_fault.valid,prog_done,prog_running,start_ready};
+          'h28:rdata<={first_fault.valid,9'd0,first_fault.kind,first_fault.queue_id,4'd0,first_fault.code};
           'h4010:rdata<=irq_mask;'h4014:rdata<=irq_pending;
           'h4000:rdata<=events[31:0];'h4004:rdata<=events[63:32];
           default:if(araddr inside {['h100:'h11c]})rdata<=pmu[araddr[4:2]];
