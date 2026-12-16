@@ -1,6 +1,6 @@
 // One physical side: local program writes, queue clocks, execution and stream wiring.
 module lpu_hemisphere #(
-    parameter int M=lpu_miu_cfg_pkg::MIU_AXI_PORTS,localparam int MC=lpu_miu_cfg_pkg::waves(M),IL=lpu_miu_cfg_pkg::reasm_per_hem(M),
+    parameter int M=6,localparam int IL=lpu_miu_cfg_pkg::reasm_per_hem(M),
     parameter integer H = 0,
     parameter integer PACKED_MEM_ROW_BITS = 13,
     parameter integer DMA_TILES=4,
@@ -13,7 +13,8 @@ module lpu_hemisphere #(
     parameter integer ACTIVE_MEM_COLUMNS = 52,
     parameter integer MXM_ACCUMULATOR_BLOCK_COUNT = lpu_pkg::MXM_ACCUMULATOR_BLOCK_COUNT,
     parameter bit ENABLE_SXM_VXM_EXECUTION = 1'b1,
-    parameter integer QCTL_QUEUE_COUNT = 228
+    parameter integer QCTL_QUEUE_COUNT = 228,
+    parameter bit ENABLE_QCTL = 0
 ) (
     input logic clk_i,
     input logic rst_ni,
@@ -22,26 +23,21 @@ module lpu_hemisphere #(
     input lpu_program_load_pkg::record_t [IL*7-1:0] region_i,
     input logic [IL-1:0] outer_valid_i,output wire [IL-1:0] outer_ready_o,
     input lpu_program_load_pkg::record_t [IL-1:0] outer_i,
-    input wire [MC-1:0] miu_v,miu_w,miu_lease,
-    input wire [MC-1:0][6:0] miu_bank,input wire [MC-1:0][4:0] miu_sr,
-    input wire [MC-1:0][14:0] miu_row,input wire [MC-1:0][DMA_TILES*64-1:0] miu_payload,
-    output wire [MC-1:0] miu_ready,miu_ret,miu_err,output wire [MC-1:0][DMA_TILES*64-1:0] miu_value,
-    input logic peer_req_i,
-    input logic peer_write_i,
-    input logic [5-1:0] peer_stream_i,
-    input logic [7-1:0] peer_bank_i,
-    input logic [15-1:0] peer_row_i,
-    input logic [DMA_TILES*64-1:0] peer_wdata_i,
-    output logic peer_ready_o,
-    output logic peer_ret_o,
-    output logic peer_err_o,
-    output logic [DMA_TILES*64-1:0] peer_rdata_o,
-    input logic [lpu_pkg::MEM_BANKS_PER_HEMISPHERE-1:0] mem_active_i,
-    input logic [lpu_pkg::MEM_BANKS_PER_HEMISPHERE-1:0] mem_enable_i,
-    input logic [lpu_pkg::MEM_BANKS_PER_HEMISPHERE*32-1:0] mem_cycle_i,
-    input logic [10-1:0] mxm_active_i,
-    input logic [10-1:0] mxm_enable_i,
-    input logic [320-1:0] mxm_cycle_i,
+    input lpu_dist_pkg::native_req_t [19:0] req_i,
+    output lpu_dist_pkg::native_rsp_t [19:0] rsp_o,
+    input lpu_dist_pkg::window_t window_i,input logic window_valid_i,output wire window_ready_o,
+    input logic phase_start_i,input logic [63:0] generation_i,input logic [31:0] phase_i,
+    input wire [2*ACTIVE_MEM_COLUMNS-1:0] page_owned_i,page_readable_i,
+    output wire [2*ACTIVE_MEM_COLUMNS-1:0] reader_mask_o,reader_enter_o,compute_tail_o,
+    output wire native_idle_o,native_fault_o,output wire [39:0] released_o,
+    input lpu_miu_cfg_pkg::qout_t cfg,
+    input lpu_qctl_pkg::control_t ctl,input lpu_qctl_pkg::load_t load,
+    input logic [113:0] sync_i,notify_ready,retired,
+    output wire [113:0] active,primed,done,waiting,sync_ready,notify_v,packet,fire,
+    output wire [113:0][31:0] wait_tag,ordinal,
+    input logic [1:0] qwrite,qlast,input logic [1:0][7:0] qid,
+    input logic [1:0][8:0] qaddr,input logic [1:0][95:0] qdata,
+    output wire [1:0] wrote,output lpu_qctl_pkg::feedback_t fb,
     output logic half_ready_o,
     output logic half_idle_o,
     output logic half_busy_o,
@@ -74,6 +70,20 @@ module lpu_hemisphere #(
     output logic local_conflict_o
 );
     import lpu_program_load_pkg::*;
+    wire [113:0][31:0] cycles;
+    wire [113:0] ce;
+    wire [103:0] mem_active_i=active[103:0],mem_enable_i=ce[103:0];
+    wire [3327:0] mem_cycle_i=cycles[103:0];
+    wire [9:0] mxm_active_i=active[113:104],mxm_enable_i=ce[113:104];
+    wire [319:0] mxm_cycle_i=cycles[113:104];
+    if(ENABLE_QCTL)begin:g_qctl
+      lpu_qctl_half #(.H(H)) queues(.clk_i,.rst_ni,.cfg,.ctl,.load,.sync_i,.notify_ready,.retired,
+        .active,.ce,.primed,.done,.waiting,.sync_ready,.notify_v,.packet,.fire,.cycles,.wait_tag,.ordinal,
+        .qwrite,.qlast,.qid,.qaddr,.qdata,.wrote,.fb);
+    end else begin:g_no_qctl
+      assign {active,ce,waiting,sync_ready,notify_v,packet,fire,cycles,wait_tag,ordinal,wrote,fb}='0;
+      assign {primed,done}='1;
+    end
     wire mem_frontends_ready, mem_frontends_idle, mem_execution_busy, mem_frontend_fault;
     wire [1:0] mxm_execution_busy;
     wire [5:0] mem_frontend_fault_code;
@@ -189,14 +199,13 @@ module lpu_hemisphere #(
                 .DEPTH_ROWS(MEM_DEPTH_ROWS),
                 .ACTIVE_COLUMNS(ACTIVE_MEM_COLUMNS)
             ) u_mem_subsystem (
-                .program_reset_i,.run_i,.cycle_i,.mem_cycle_i,.region_i,.bank_valid_i,.bank_ready_o,.miu_v,.miu_w,.miu_lease,.miu_bank,.miu_sr,.miu_row,.miu_payload,
-                .miu_ready,.miu_ret,.miu_err,.miu_value,
+                .program_reset_i,.run_i,.cycle_i,.mem_cycle_i,.region_i,.bank_valid_i,.bank_ready_o,
+                .req_i,.rsp_o,.window_i,.window_valid_i,.window_ready_o,
+                .page_owned_i,.page_readable_i,.reader_mask_o,.reader_enter_o,.compute_tail_o,
+                .phase_start_i,.generation_i,.phase_i,.native_idle_o,.native_fault_o,.released_o,
                 .wt_cmd_valid_i(wt_cmd_valid),.wt_cmd_i(wt_cmd),.wt_valid_i(wt_valid),.wt_data_i(wt_data),
                 .wt_target_i(wt_target),.wt_sample_valid_o(wt_sample),.wt_foreign_cmd_o(wt_foreign),
                 .wt_busy_o(wt_busy),.wt_fault_o(wt_fault),
-                .peer_req_i(peer_req_i),.peer_write_i,.peer_stream_i,.peer_bank_i,
-                .peer_row_i,.peer_wdata_i,.peer_ready_o,.peer_ret_o,
-                .peer_err_o,.peer_rdata_o,
                 .clk_i,.rst_ni,
                 .qctl_active_i(mem_active_i),
                 .qctl_scheduler_enable_i(mem_enable_i),

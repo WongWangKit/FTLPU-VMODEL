@@ -22,6 +22,8 @@ def compile_top(top):
                "rtl/mem/lpu_mem_hemisphere.sv")]
         src = list(dict.fromkeys(files("rtl/filelist_product.f") + icu + ext))
         if top.endswith("_tb"):
+            if top == "program_eventslots_tb":
+                src.append(ROOT / "sim/dist/qctl_fixture.sv")
             src.append(ROOT / ("sim/program_load/" + top + ".sv"))
     d = slang.driver.Driver()
     d.addStandardArgs()

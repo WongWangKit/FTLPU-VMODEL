@@ -7,7 +7,7 @@ module bparallel_relay_tb import lpu_program_load_pkg::*; #(parameter int M=6);
   logic [207:0] bv,br;logic [IL-1:0] vv,vr;record_t [IL-1:0] vx;
   int ins[NI],outs[NI],cycle,full;bit streaming;
   lpu_program_distribute_system #(.M(M)) dut(.clk_i(clk),.rst_ni(rst),.clear_i(clear),
-    .valid_i(v),.ready_o(ready),.rec_i(r),.bank_valid_o(bv),.bank_ready_i(br),.region_o(region),
+    .valid_i(v),.ready_o(ready),.rec_i(r),.bank_valid_o(bv),.bank_ready_i(br),.region_o(region),.qready('0),.qerr('0),
     .outer_valid_o(ov),.outer_ready_i(orr),.outer_o(o),.vx_valid_o(vv),.vx_ready_i(vr),.vx_o(vx),.idle_o(idle),.fault_o(fault));
   always @(posedge clk)if(rst&&streaming)begin
     cycle++;if(ov=='1)full++;
@@ -37,6 +37,7 @@ module bparallel_relay_tb import lpu_program_load_pkg::*; #(parameter int M=6);
     v='1;for(int i=0;i<NI;i++)r[i].dest={1'(i/IL),PROGRAM_TARGET_MEM,8'(102+i%IL)};
     @(negedge clk);v='0;repeat(6)@(negedge clk);
     for(int i=0;i<NI;i++)if(!bv[(i/IL)*104+102+i%IL]||region[7*i+6].dest!==r[i].dest)$fatal(1,"last bank");
+    @(negedge clk);if(|idle)$fatal(1,"bank ACK in flight");
     @(negedge clk);if(!(&idle))$fatal(1,"bank not retired");
     for(int l=0;l<IL;l++)begin r[l].dest={1'b0,PROGRAM_TARGET_VXM,8'(l)};v[l]=1;end
     #0.1;if(vv!=='1||!( &idle)||bv||ov)$fatal(1,"central bypass");

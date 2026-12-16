@@ -1,6 +1,7 @@
 // One armable, generation-owned notification. An actual fabric receipt, not
 // QCTL ingress READY, publishes done_evt. No lossy pulse across backpressure.
 module lpu_miu_qctl_csr import lpu_miu_cfg_pkg::*; (
+  input logic running,quiescent,
   input logic clk_i,rst_ni,enabled,write_en,input logic [15:0] wa,ra,input logic [31:0] wd,
   output logic wbad,rbad,output logic [31:0] rd,input logic [63:0] events,
   output logic [63:0] release_event,output qout_t q,input qin_t fb
@@ -25,17 +26,24 @@ module lpu_miu_qctl_csr import lpu_miu_cfg_pkg::*; (
         (wd==1&&(gen==0||(epoch!=0&&gen!=epoch)||q.queue_id>=228||q.count==0||q.count>16||
                    int'(q.base_idx)+int'(q.count)>512));
         partition=!wbad&&wd==1;loadword=!wbad&&wd==2;end
-      'h4168:begin wbad=!idle||!(wd inside {0,1,2,4})||(wd==2&&!fb.primed)||
-        (wd==4&&q.run&&!fb.done&&!fb.fault);clr=!wbad&&wd==4;end
+      'h4168:begin wbad=running||(!idle&&!(wd==4&&fb.fault))||
+        !(wd inside {0,1,2,4})||(wd==2&&!fb.primed)||
+        (wd==4&&(!quiescent||(q.run&&!fb.done&&!fb.fault)));clr=!wbad&&wd==4;end
       // Abort an unsent binding only. An accepted token remains fabric-owned.
       'h416c:begin wbad=st!=ARMED||wd!=1;consume=!wbad;end
+      // Bind source number and signal to an ordinary multicast. One reserved
+      // route per producer. The mask and tag are loaded, not runtime payload.
+      'h4170:wbad=!idle||!q.load_mode||gen!=epoch||epoch==0||mask==0||
+        |(mask[227:0]&~fb.active)||wd[4:0]>=24|||(wd&32'hffffc0e0);
+      'h4174:wbad=!idle||!q.load_mode||gen!=epoch||epoch==0||mask==0||
+        |(mask[227:0]&~fb.active)||wd!=1;
       default:wbad=1;
     endcase
     rd=0;rbad=!enabled;
     case(ra)
       'h4100,'h4104,'h4108,'h410c,'h4110,'h4114,'h4118,'h411c:rd=mask[32*ra[4:2]+:32];
       'h4120:rd=gen[31:0];'h4124:rd=gen[63:32];'h4128:rd=tag;
-      'h4130:rd={23'd0,fb.fault,fb.done,fb.primed,q.run,q.load_mode,q.lv,q.pv,st};
+      'h4130:rd={23'd0,fb.fault,fb.done,fb.primed,q.run||running,q.load_mode,q.lv,q.pv,st};
       'h4134:rd=receipts;'h4138:rd=last_tag;'h413c:rd=last_gen[31:0];'h4140:rd=last_gen[63:32];
       'h4144:rd=stamp[31:0];'h4148:rd=stamp[63:32];default:rbad=1;
     endcase
@@ -44,8 +52,10 @@ module lpu_miu_qctl_csr import lpu_miu_cfg_pkg::*; (
     st<=EMPTY;gen<=0;epoch<=0;tag<=0;mask<=0;source<=0;dest<=0;receipts<=0;stamp<=0;
     last_tag<=0;last_gen<=0;q.run<=0;q.clear_epoch<=0;q.load_mode<=0;q.pv<=0;q.lv<=0;
     q.count<=0;q.queue_id<=0;q.base_idx<=0;q.word_addr<=0;q.word_data<=0;
+    q.bind_route<=0;q.bind_barrier<=0;q.producer<=0;q.signal_num<=0;
   end else begin
     q.clear_epoch<=0;
+    q.bind_route<=0;q.bind_barrier<=0;
     if(q.pv&&fb.pr)begin q.pv<=0;epoch<=gen;end
     if(q.lv&&fb.lr)q.lv<=0;
     if(st==ARMED&&events[source])st<=OFFER;
@@ -61,7 +71,11 @@ module lpu_miu_qctl_csr import lpu_miu_cfg_pkg::*; (
         'h4150:begin q.queue_id<=wd[7:0];q.base_idx<=wd[16:8];q.count<=wd[21:17];end
         'h4154:q.word_addr<=wd[8:0];'h4158:q.word_data[31:0]<=wd;
         'h415c:q.word_data[63:32]<=wd;'h4160:q.word_data[95:64]<=wd;
-        'h4168:begin q.load_mode<=wd==1;q.run<=wd==2;if(clr)begin epoch<=0;q.clear_epoch<=1;end end
+        'h4168:begin q.load_mode<=wd==1;q.run<=wd==2;
+          if(clr)begin st<=EMPTY;q.pv<=0;q.lv<=0;epoch<=0;q.clear_epoch<=1;end
+        end
+        'h4170:begin q.bind_route<=1;q.producer<=wd[4:0];q.signal_num<=wd[13:8];end
+        'h4174:q.bind_barrier<=1;
         default:;
       endcase
     end

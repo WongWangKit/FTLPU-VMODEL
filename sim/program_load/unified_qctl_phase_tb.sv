@@ -8,7 +8,7 @@ module unified_qctl_phase_tb;
  wire [227:0] active,waits,ce;wire [7295:0] cycles;
  logic [227:0] mask;logic [63:0] igen=17;
  wire [63:0] stamp,gen;wire [31:0] tag;
- lpu_qctl_global_subsystem dut(.clk_i,.rst_ni,.clear_i(1'b0),.run_i(run),.load_mode_i(cfg),
+ qctl_fixture dut(.clk_i,.rst_ni,.clear_i(1'b0),.run_i(run),.load_mode_i(cfg),
   .partition_valid_i(pv),.partition_ready_o(pr),.partition_queue_i(q),.partition_base_i(addr),.partition_count_i(5'd1),.partition_generation_i(64'd17),
   .load_valid_i(lv),.load_ready_o(lr),.load_address_i(addr),.load_data_i(rec),
   .event_valid_i(ev),.event_ready_o(er),.event_tag_i(32'd37),.event_mask_i(mask),.event_generation_i(igen),.event_phase_i(1'b1),
@@ -32,6 +32,8 @@ module unified_qctl_phase_tb;
      if((waits & mask)!=mask && |(ce & waits & mask))$fatal(1,"partial release");
      if(receipt)$fatal(1,"early receipt");
    end while((waits & mask)!=mask);
+   if(|(ce & mask))$fatal(1,"release before registered commit");
+   @(negedge clk_i);
    if((ce & mask)!==mask)$fatal(1,"release edges differ ce=%h",ce);
    $display("TRACE phase edge=%0d participants=%h wait=%h ce=%h",wall+1,mask,waits,ce);
    @(negedge clk_i);saved=stamp;

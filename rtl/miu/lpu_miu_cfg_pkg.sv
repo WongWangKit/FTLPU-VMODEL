@@ -1,63 +1,11 @@
 package lpu_miu_cfg_pkg;
-  parameter int MIU_AXI_PORTS = 6;
-  parameter int WAVE_MAX_STREAMS_PER_HEM = 10;
+  // Descriptor ABI shared by I/D/P. M remains a relay fixture geometry
+  // selector only; product I/D counts are not programmable.
   parameter bit ENABLE_SOC_ARM_CTRL = 0;
   parameter int MIU_MAX_BURST_BEATS = 32;
-  parameter int MIU_TARGET_BDP_CYCLES = 64;
-  localparam int BEAT_BYTES = 32, ABI_PORTS = 8;
-  typedef enum logic [1:0] {DESC, INS, DATA} plane_t;
-  typedef enum logic [2:0] {STEADY, BOOT, BALANCED, WEIGHT, AUTO_MODE} mode_t;
-  function automatic int md0(int m); return (m==4)?3:(m==6)?4:6; endfunction
-  function automatic int nd(int m); return m; endfunction
+  localparam int BEAT_BYTES = 32;
   function automatic int ni(int m); return m==4?2:4; endfunction
   function automatic int reasm_per_hem(int m); return ni(m)/2; endfunction
-  function automatic int waves(int m);
-    return 2*md0(m)<WAVE_MAX_STREAMS_PER_HEM ? 2*md0(m):WAVE_MAX_STREAMS_PER_HEM;
-  endfunction
-  // Partition W native issue lanes among M/2 DDR clients per hemisphere.
-  // May be unequal (8 lanes among 3 clients, 10 lanes among 4).
-  function automatic int dbase(int m,int client);
-    return client*waves(m)/(nd(m)/2);
-  endfunction
-  function automatic int dcontexts(int m,int client);
-    return dbase(m,client+1)-dbase(m,client);
-  endfunction
-  function automatic int rx_depth(plane_t pl);
-    case(pl)
-      INS: return MIU_TARGET_BDP_CYCLES;
-      DATA: return 2*MIU_TARGET_BDP_CYCLES;
-      default: return MIU_TARGET_BDP_CYCLES/4;
-    endcase
-  endfunction
-  function automatic int default_data_ports(int m,mode_t mode);
-    case(mode)
-      BOOT: return m==4?1:2;
-      BALANCED: return m/2;
-      WEIGHT: return m;
-      default: return md0(m);
-    endcase
-  endfunction
-  // Fold digits: 16 = 1 (mod 3,5), 8 = 1 (mod 7). For K=6 combine
-  // mod-3 with the parity of the original address. No variable divider.
-  function automatic int folded_mod(logic [63:0] stripe,int unsigned k);
-    logic [65:0] z;int unsigned s,a,b,r;z={2'b0,stripe};s=0;
-    case(k)
-      2:return int'(stripe[0]);4:return int'(stripe[1:0]);8:return int'(stripe[2:0]);
-      3,5,6:begin
-        for(int j=0;j<16;j++)s+=int'(z[4*j+:4]); // <=240
-        a=(s&15)+(s>>4);b=(a&15)+(a>>4); // <=15
-        if(k==5)begin if(b>=10)b-=10;if(b>=5)b-=5;return b;end
-        if(b>=12)b-=12;if(b>=6)b-=6;if(b>=3)b-=3;
-        return k==6 && b[0]!=stripe[0]?b+3:b;
-      end
-      7:begin
-        for(int j=0;j<22;j++)s+=int'(z[3*j+:3]); // <=148
-        a=(s&7)+(s>>3);b=(a&7)+(a>>3);r=(b&7)+(b>>3);
-        return r>=7?r-7:r;
-      end
-      default:return 0;
-    endcase
-  endfunction
   typedef struct packed { logic [63:0] addr; logic [7:0] len; } rd_req_t;
   typedef struct packed { logic [255:0] data; logic [1:0] resp; logic last; } rd_rsp_t;
   typedef struct packed { logic [63:0] addr; logic [7:0] id,len; logic [2:0] size;
@@ -89,6 +37,9 @@ package lpu_miu_cfg_pkg;
     logic fmt128,hem,slot; logic [7:0] opcode;
   } i_desc_t;
   typedef struct packed {logic [227:0] mask;logic [63:0] gen;logic [31:0] tag;
+    logic bind_route,bind_barrier;
+    logic [4:0] producer;
+    logic [5:0] signal_num;
     logic event_v,load_mode,run,clear_epoch,pv,lv;logic [7:0] queue_id;
     logic [8:0] base_idx,word_addr;logic [4:0] count;logic [95:0] word_data;} qout_t;
   typedef struct packed {logic [227:0] active;logic er,pr,lr,receipt,primed,done,fault;
@@ -100,9 +51,6 @@ package lpu_miu_cfg_pkg;
     logic [6:0] bank;logic hem;logic [7:0] remote_node,opcode;
   } p_desc_t;
   typedef enum logic [7:0] {PEER_SEND,PEER_RECV,PEER_BARRIER} p_op_t;
-  function automatic int client_idx(int m, plane_t pl, logic [2:0] sub_ch);
-    return (pl==DESC?0:pl==INS?2:2+ni(m))+int'(sub_ch);
-  endfunction
   function automatic int burst_beats(logic [63:0] addr,logic [31:0] remaining,
                                      int max_beats=MIU_MAX_BURST_BEATS);
     int room,n;
