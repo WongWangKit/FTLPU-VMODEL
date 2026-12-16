@@ -5,6 +5,7 @@ module bparallel_load_tb import lpu_program_load_pkg::*,lpu_miu_cfg_pkg::*; #(pa
   logic [NI-1:0] cv,bad,take,done,fail,av,ar,rv,rr,v,ready,empty,rf,outer_v,vx_v_pad;
   logic [NI-1:0][63:0] signals;
   i_desc_t cmd[NI];rd_req_t a[NI];rd_rsp_t r[NI];
+  ack_t [NI-1:0][8:0] ack;
   record_t [NI-1:0] rec,outer;record_t [NI*7-1:0] region;record_t [IL-1:0] vx;
   wire [IL-1:0] vxv;wire [207:0] bv;logic [207:0] br;
   wire [31:0] backlog;wire waiting,complete,quiet;fault_t first;
@@ -15,12 +16,12 @@ module bparallel_load_tb import lpu_program_load_pkg::*,lpu_miu_cfg_pkg::*; #(pa
   lpu_program_load_system #(.M(M)) loadsys(.clk_i(clk),.rst_ni(rst),.clear_i(clear),.cmd_valid(cv),
     .cmd_bad(bad),.cmd,.consume(take),.completed(done),.failed(fail),.events('0),.signal_evt(signals),
     .av,.ar,.a,.rv,.rr,.r,.valid_o(v),.ready_i(ready),.rec_o(rec),.chain_idle(empty),.route_fault(rf),
-    .rings_idle(!(|cv)),.sink_fault('0),.i_pending_bytes_o(backlog),.i_wait_o(waiting),
+    .rings_idle(!(|cv)),.sink_fault('0),.ack_i(ack),.i_pending_bytes_o(backlog),.i_wait_o(waiting),
     .program_load_complete_o(complete),.quiescent_o(quiet),.first_fault_o(first));
   lpu_program_distribute_system #(.M(M)) dist_i(.clk_i(clk),.rst_ni(rst),.clear_i(clear),
     .valid_i(v),.ready_o(ready),.rec_i(rec),.bank_valid_o(bv),.bank_ready_i(br),.region_o(region),
     .outer_valid_o(outer_v),.outer_ready_i('1),.outer_o(outer),.vx_valid_o(vxv),.vx_ready_i('1),
-    .vx_o(vx),.idle_o(empty),.fault_o(rf));
+    .vx_o(vx),.idle_o(empty),.fault_o(rf),.ack_o(ack),.qready('0),.qerr('0));
   for(genvar l=0;l<NI;l++)begin:g_model
     localparam int B=104*(l/IL)+102+l%IL;
     assign ar[l]=!serving[l]&&(cycle%5!=1);
@@ -51,7 +52,7 @@ module bparallel_load_tb import lpu_program_load_pkg::*,lpu_miu_cfg_pkg::*; #(pa
   end
   always_comb br=(cycle%19<10)?'1:'0;
   always @(posedge clk)if(rst)begin cycle++;cv<=cv&~take;
-    if(cycle>6000)$fatal(1,"timeout st=%0d words=%0d fault=%h",loadsys.g_lane[0].st,n[0],first);
+    if(cycle>6000)$fatal(1,"timeout live=%b words=%0d fault=%h",loadsys.g_lane[0].live,n[0],first);
   end
   initial begin
     cv=0;bad=0;serving=0;foreach(cmd[i])cmd[i]='0;

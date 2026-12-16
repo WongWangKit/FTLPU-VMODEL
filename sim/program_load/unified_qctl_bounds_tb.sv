@@ -5,7 +5,7 @@ module unified_qctl_bounds_tb;
  logic [7:0] qi;logic [8:0] addr;logic [4:0] len;logic [63:0] eg;
  logic [227:0] mask,active,waits,ce;logic [95:0] rec;wire pr,lr,er,ready,fault,receipt;wire [7:0] code;
  int wall=0;always @(posedge clk)begin wall++;if(wall>6000)$fatal(1,"timeout");end
- lpu_qctl_global_subsystem dut(.clk_i(clk),.rst_ni(rst),.clear_i(1'b0),.run_i(run),.load_mode_i(cfg),
+ qctl_fixture dut(.clk_i(clk),.rst_ni(rst),.clear_i(1'b0),.run_i(run),.load_mode_i(cfg),
  .partition_valid_i(pv),.partition_ready_o(pr),.partition_queue_i(qi),.partition_base_i(addr),.partition_count_i(len),.partition_generation_i(64'd7),
  .load_valid_i(lv),.load_ready_o(lr),.load_address_i(addr),.load_data_i(rec),
  .event_valid_i(ev),.event_ready_o(er),.event_tag_i(32'd11),.event_mask_i(mask),.event_generation_i(eg),.event_phase_i(1'b0),

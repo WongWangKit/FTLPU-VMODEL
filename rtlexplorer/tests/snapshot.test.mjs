@@ -15,7 +15,23 @@ const snapshot = attachArchitectureModel(
   await loadPhysicalArchitectureRules(path.join(appRoot, 'data', 'physical-architecture-rules.json')),
 )
 
-test('real local RTL inventory and top are captured', () => {
+// The JSON fixture predates fixed AXI. Keep its inventory checks separate
+// from what a new build must find on disk; do not relabel it v3.4.
+test('fixed AXI product has only the live loader and distribution path', async () => {
+  const root = path.resolve(appRoot, '..')
+  const files = (await fs.readFile(path.join(root, 'rtl/filelist_product.f'), 'utf8')).split(/\r?\n/)
+  for (const file of ['lpu_program_load_controller', 'lpu_program_distributor', 'lpu_program_distribute_elastic_stage']) {
+    assert.ok(!files.some((row) => row.endsWith('/' + file + '.sv')), file)
+  }
+  for (const file of ['lpu_program_load_system', 'lpu_program_read_burst', 'lpu_program_load_path', 'lpu_program_distribute_system', 'lpu_program_distribute_relay_chain']) {
+    const actual = files.filter((row) => row.endsWith('/' + file + '.sv'))
+    assert.equal(actual.length, 1, file)
+    const source = await fs.readFile(path.join(root, actual[0]), 'utf8')
+    assert.ok(source.includes('module ' + file + ' '), file)
+  }
+})
+
+test('archived RTL inventory and top are captured', () => {
   assert.equal(snapshot.summary.sourceFileCount, 151)
   assert.equal(snapshot.summary.primaryFilelistRtlFileCount, 63)
   assert.equal(snapshot.summary.autoTop, 'lpu_top')
@@ -27,7 +43,7 @@ test('real local RTL inventory and top are captured', () => {
   assert.ok(snapshot.sourceFiles.every((file) => /^[0-9a-f]{64}$/.test(file.sha256)))
 })
 
-test('obsolete frontend and pre-refactor Program Load shells are absent while the split formal path remains', () => {
+test('archived snapshot retains its split pre-fixed-AXI path', () => {
   const moduleNames = new Set(snapshot.modules.map((module) => module.name))
   for (const name of ['lpu_frontend_cluster', 'lpu_program_load_segment', 'lpu_program_control_system', 'lpu_program_loader', 'lpu_program_load_subsystem', 'lpu_mxm_instruction_decode', 'lpu_vxm_instruction_decode', 'lpu_sxm_instruction_header_decode']) {
     assert.equal(moduleNames.has(name), false, `${name} must not remain in the current RTL snapshot`)

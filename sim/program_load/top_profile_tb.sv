@@ -1,16 +1,17 @@
 `timescale 1ns/1ps
 // Geometry and bridge routing only. No program, START or forced internal nets.
-module top_profile_tb #(parameter int M=6,T=2);
+module top_profile_tb #(parameter int T=2);
   import lpu_pkg::*;
   localparam N=2*T*32;
   logic clk=0, rst_n=0;
   always #5 clk=~clk;
   logic [N-1:0] ev='0;
   logic [N*64-1:0] ed='0;
-  lpu_miu_cfg_pkg::mc_in_t pins[M];for(genvar p=0;p<M;p++)assign pins[p]='0;
-  lpu_top #(.MIU_AXI_PORTS(M),.T(T),.ACTIVE_MEM_COLUMNS(4),.MEM_DEPTH_ROWS(32),
+  lpu_miu_cfg_pkg::mc_in_t pins[16];for(genvar p=0;p<16;p++)assign pins[p]='0;
+  lpu_top #(.PRODUCT_PROFILE(0),.T(T),.ACTIVE_MEM_COLUMNS(4),.MEM_DEPTH_ROWS(32),
             .PROGRAM_MEM_IMEM_DEPTH(16),.PROGRAM_MXM_IMEM_DEPTH(16)) dut
-    (.clk_i(clk),.rst_ni(rst_n),.miu_ctrl_i('0),.miu_axi_i(pins),
+    (.clk_i(clk),.rst_ni(rst_n),.miu_ctrl_i('0),.d_axi_i(pins),.push_valid_i('0),
+     .window_valid_i('0),.phase_start_i(1'b0),.tcm_rvalid_i('0),.i_rvalid_i('0),
      .mem_east_edge_valid_i(ev),.mem_east_edge_data_i(ed),
      .mem_west_edge_valid_i('0),.mem_west_edge_data_i('0));
   `define CL dut
@@ -20,7 +21,8 @@ module top_profile_tb #(parameter int M=6,T=2);
         2*mem_slices_per_side_for_tiles(20)*GROQ_BANKS_PER_SLICE*
         bank_rows_for_tiles(20)*vector_bytes_for_tiles(20)!=220*1024*1024)
       $fatal(1,"paper geometry");
-    if (dut.DMA_VECTOR_BYTES!=8*T || $bits(dut.miu_axi_i[0].r.data)!=256 || $size(dut.miu_axi_i)!=M ||
+    if (dut.DMA_VECTOR_BYTES!=8*T || $bits(dut.d_axi_i[0].r.data)!=256 || $size(dut.d_axi_i)!=16 ||
+        $size(dut.i_ar_o)!=4 || $bits(dut.peer_rx_valid_i)!=4 ||
         $bits(dut.mem_east_edge_data_i)!=N*64 || dut.PROGRAM_MXMS_PER_HEMISPHERE!=mxms_per_hemisphere(T) ||
         `CL.gen_vxm_execution.u_vxm_subsystem.u_execution.u_control.TILES!=T ||
         `H1.gen_sxm_execution.u_sxm_subsystem.u_execution.T!=T ||
@@ -62,7 +64,7 @@ module top_profile_tb #(parameter int M=6,T=2);
         $fatal(1,"west SR was not observed, or failed to drain");
       $display("WEST_TAIL east idle; west internal SR occupied for %0d sampled cycles",observed);
     end
-    $display("PASS M=%0d T=%0d native dimensions, both last-tile SRF inputs, T=20 paper capacity",M,T);
+    $display("PASS 4I+16D+4P T=%0d native dimensions, both last-tile SRF inputs, T=20 paper capacity",T);
     $finish;
   end
   `undef H1

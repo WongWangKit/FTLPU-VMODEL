@@ -26,7 +26,7 @@ def command(case,workload):
     import pyslang as s
     m,t,arm=case
     top,src,params,_=target(m,t,arm,False,workload)
-    new=top=="miu_system_tb"
+    new=top=="dist_system_tb"
     args=" ".join(f"-G {k}={v}" for k,v in params.items())+" "+" ".join(p.relative_to(ROOT).as_posix() for p in src)
     d=s.driver.Driver();d.addStandardArgs()
     if not (d.parseCommandLine(f"slang --timescale 1ns/1ps --top {top} "+args) and
@@ -34,53 +34,49 @@ def command(case,workload):
     c=d.createCompilation();d.reportCompilation(c,False)
     if not d.reportDiagnostics(False):return 1
     if new:
-        b=c.getRoot().topInstances[0].body
-        ni=2 if m==4 else 4;w={4:6,6:8,8:10}[m];rx=0
+        b=c.getRoot().topInstances[0].body.lookupName("g_node[0].node.dut").body
         def parm(path):
             obj=b.lookupName(path)
             if obj is None:raise ValueError("missing elaborated hierarchy "+path)
             return int(str(obj.value))
-        # Check the sizes that actually reach the selected product top, not only cfg functions.
-        for port,width in {"miu_iwords_o":ni*256,"miu_iaddr_o":ni*17,"miu_isolated_o":m,
-                "mreq":2*w,"mret":2*w,"mbank":2*w*7,"mstream":2*w*5,"mrow":2*w*15,
-                "mdin":2*w*t*64,"mdout":2*w*t*64,"miu_events_o":64,"qctl_queue_active_o":228}.items():
-            obj=b.lookupName("dut."+port)
-            if obj is None or obj.type.bitWidth!=width:raise ValueError("product interface width: "+port)
-        if parm("dut.u_miu_planes.NI")!=ni or parm("dut.u_miu_planes.ND")!=m:raise ValueError("engine counts")
-        if str(b.lookupName("MOD_OK").value) not in ("1'b1","1"):raise ValueError("folded modulo self-check")
-        for i in range(ni):
-            if parm(f"dut.u_program_distribute.g_lane[{i}].relay.RELAY_COUNT")!=7 or parm(f"dut.u_program_distribute.g_lane[{i}].relay.BUFFER_DEPTH")!=2:
-                raise ValueError("instruction relay geometry")
-            if b.lookupName(f"dut.u_program_load.g_lane[{i}].path") is None:raise ValueError("missing instruction byte path")
-        if parm("dut.u_miu_planes.Q")!=(832 if t==2 else 384):raise ValueError("target Q propagation")
-        contexts=0
-        for i in range(m):
-            contexts+=parm(f"dut.u_miu_planes.g_mover[{i}].loads.C")
-            if parm(f"dut.u_miu_planes.g_mover[{i}].mover.MEM_SLOTS")!=16+t:raise ValueError("native wave depth")
-            for plane,expected in enumerate([16,64,128]):
-                depth=parm(f"dut.u_miu_planes.reads.g_port[{i}].g_plane[{plane}].pool.DEPTH")
-                if depth!=expected:raise ValueError("port RX pool geometry")
-                rx+=depth*32
-        if contexts!=2*w:raise ValueError("not all native streams have a descriptor context")
-        if (b.lookupName("dut.u_miu_planes.weight.g_hw_expert.u_expert") is not None)!=bool(not arm):
-            raise ValueError("expert route was not specialized")
+        for pin,width in {"miu_iwords_o":1024,"i_arvalid_o":4,"peer_tx_valid_o":4,
+                  "miu_isolated_o":20,"miu_events_o":64,"qctl_queue_active_o":228}.items():
+            if b.lookupName(pin).type.bitWidth!=width:raise ValueError(pin)
+        for i in range(4):
+            if parm(f"u_program_distribute.g_lane[{i}].relay.RELAY_COUNT")!=7:raise ValueError("relay")
+            if b.lookupName(f"u_program_load.g_lane[{i}].path") is None:raise ValueError("byte path")
+            if b.lookupName(f"g_peer[{i}].u_port.u_peer_subsystem") is None:raise ValueError("P")
+        for i in range(16):
+            path=f"u_data.g_port[{i}].port_i"
+            if parm(path+".O_R")!=24 or parm(path+".O_W")!=16:raise ValueError(path)
         for h in range(2):
-            if b.lookupName(f"dut.gen_hemisphere[{h}].u_half.gen_sxm_execution.u_sxm_subsystem.g_queue[1].u_frontend.u_imem") is None:
-                raise ValueError("missing permute iMEM")
-            path=f"dut.gen_hemisphere[{h}].u_half.u_mem_subsystem.multi_wave.waves_i"
-            if parm(path+".L")!=w or parm(path+".S")!=16+t:raise ValueError("hemisphere wave geometry")
-            for tail in ("u_mem_subsystem.gen_bank[0].target.u_imem","g_queue[4].g_mxm_frontend.target.u_imem"):
-                if b.lookupName(f"dut.gen_hemisphere[{h}].u_half."+tail) is None:raise ValueError("missing physical iMEM "+tail)
-        if parm("dut.gen_vxm_execution.u_vxm_subsystem.IL")!=ni//2 or str(b.lookupName("dut.u_peer_subsystem.RING_ONLY").value)!="1'b1":
-            raise ValueError("central VXM and peer specialization")
-        print(f"STATIC M={m} T={t} ARM={arm} I={ni} D={m} D_contexts={contexts} W/hem={w} RX={rx//1024} KiB")
+            for tail in ("u_mem_subsystem.gen_bank[0].target.u_imem","g_queue[4].g_mxm_frontend.target.u_imem",
+                         "u_mem_subsystem.u_native_transport","gen_sxm_execution.u_sxm_subsystem.g_queue[1].u_frontend.u_imem"):
+                if b.lookupName(f"gen_hemisphere[{h}].u_half."+tail) is None:raise ValueError(tail)
+        if parm("gen_vxm_execution.u_vxm_subsystem.IL")!=2:raise ValueError("VXM")
+        # Report actual elaborated instances, not pattern matches in HDL.
+        # Compress repeated leaves by module, retaining one path for each.
+        from collections import Counter
+        counts, sample = Counter(), {}
+        def on_instance(node):
+            name=node.definition.name
+            counts[name]+=1
+            if name not in sample:sample[name]=node.hierarchicalPath
+        b.visit(lookup_table={s.ast.SymbolKind.Instance:on_instance})
+        for name in sorted(counts):
+            print("INSTANCE",name,counts[name],sample[name])
+        for name, count in {"lpu_dist_dport":16,"lpu_dist_native":2,
+                            "lpu_peer_subsystem":4,"lpu_qctl_station":14,
+                            "lpu_program_read_burst":4}.items():
+            if counts[name]!=count:raise ValueError((name,counts[name],count))
+        print(f"STATIC T={t} ARM={arm} 4I+16D+4P")
     return 0
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(__doc__)
     p.add_argument("--out",type=Path);p.add_argument("--one",type=int,nargs=3);p.add_argument("--case",default=None)
     a=p.parse_args();os.chdir(ROOT)
-    if a.one:sys.exit(command(a.one,a.case or ("W1" if a.one[0] else "30")))
+    if a.one:sys.exit(command(a.one,a.case or "SYSTEM"))
     if not a.out:p.error("--out NEW_SCRATCH_DIR required")
     out=a.out.resolve();out.mkdir(parents=True,exist_ok=False)
     results={};src=set();visited=set()

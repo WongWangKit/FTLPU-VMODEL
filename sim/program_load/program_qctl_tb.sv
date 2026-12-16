@@ -47,7 +47,7 @@ logic all_primed_o;
 logic all_done_o;
 logic fault_o;
 logic [7:0] fault_code_o;
-lpu_qctl_global_subsystem #(
+qctl_fixture #(
 .QUEUE_COUNT(QUEUE_COUNT),.POOL_DEPTH(POOL_DEPTH),.QUEUE_ENTRY_LIMIT(QUEUE_ENTRY_LIMIT),.CACHE_DEPTH(4),.READ_LATENCY(2)
 ) dut (.*);
 initial clk_i=0; always #5 clk_i=~clk_i;
@@ -132,6 +132,7 @@ mem_packet_retired_i='0;
  repeat(3)begin @(posedge clk_i);ck(dut.fire==0,"stale same tag released");end
  @(negedge clk_i);event_valid_i=1;event_generation_i=42;
  @(posedge clk_i);ck(event_ready_o,"phase enqueue");@(negedge clk_i);event_valid_i=0;receipt_ready_i=0;
+ @(posedge clk_i);ck(dut.fire==0,"phase released before registered commit");
  @(posedge clk_i);ck(dut.fire===228'd3 && scheduler_enable_o===228'd3,"partial phase or extra token edge");
  @(negedge clk_i);ck(done_o==3 && !all_done_o && receipt_valid_o && receipt_generation_o==42 && receipt_tag_o==55,"missing physical fire receipt");
  begin logic[63:0] stamp;stamp=receipt_cycle_o;repeat(4)begin @(negedge clk_i);ck(receipt_valid_o && receipt_cycle_o==stamp && dut.fire==0,"unstable or duplicated fire");end end
@@ -142,7 +143,7 @@ mem_packet_retired_i='0;
  load_mode_i=0;while(!all_primed_o)@(negedge clk_i);
  event_phase_i=0;event_generation_i=43;event_mask_i=1;event_valid_i=1;event_tag_i=99;
  @(posedge clk_i);ck(event_ready_o,"HOL setup");@(negedge clk_i);event_tag_i=55;
- @(posedge clk_i);ck(event_ready_o,"HOL second");@(negedge clk_i);event_valid_i=0;run_i=1;
+ @(posedge clk_i);ck(!event_ready_o,"compatibility ingress overbooked");@(negedge clk_i);event_valid_i=0;run_i=1;
  repeat(8)begin @(posedge clk_i);ck(wait_event_blocked_o[0] && !dut.fire && !scheduler_enable_o[0],"young matching tag bypassed wrong-tag head");end
  $display("PASS QCTL shared pool, prime, WAIT_EVENT/NOTIFY/SYNC/MEM_PACKET");$finish;
 end

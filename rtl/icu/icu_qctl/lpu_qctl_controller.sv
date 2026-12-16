@@ -172,6 +172,17 @@ module lpu_qctl_controller (
 				invalid_record_w = 1'b1;
 			end
 		endcase
+		// A paused reader must keep a pending head. The separate token
+		// counter and event mailbox can still accept early arrivals.
+		if(!run_i)begin
+			state_d=state_q;
+			wait_operand_d=wait_operand_q;
+			head_retire_o=0;
+			sync_arrive_valid_o=0;
+			notify_valid_o=0;
+			event_wait_o=0;
+			mem_packet_valid_o=0;
+		end
 	end
 
 	// The Scheduler counter advances only while the next regional control boundary

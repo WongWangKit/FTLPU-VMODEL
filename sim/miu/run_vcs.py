@@ -14,25 +14,19 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
-WEIGHT_CASES = ("BG_PAR","BG_EXPIRE","EXP_PAR","EXP_CROSS","EXP_SERIAL","EXP_BAD","EXP_RERR")
-CASES = ("FU_LUT_COLLISION","FU_DIAG","FU_LOCAL","W1","W2","W3","W3_PREFILL","W4","W4_PAR","W4_INDEX","W5_REF","W5","W5_COMPARE","DATA_ERR","D_ORDER","I_RECOVERY","QCTL","P_PLANE","P_PAIR","BALANCE","HOL")+WEIGHT_CASES
-
+CASES = ("SYSTEM","PAIR","NATIVE","DATA")
 def target(m,t,arm,legacy,case):
-    if legacy: raise ValueError("single-AXI tests require the historical product")
-    if case in WEIGHT_CASES:
-        return ("miu_weight_parallel_tb",files("sim/miu/filelist.f")+
-                [ROOT/"sim/miu/ddr4_dual_channel.sv",ROOT/"sim/miu/miu_weight_parallel_tb.sv"],
-                dict(M=m,T=t,ARM=arm),case)
-    top={"BALANCE":"miu_qos_tb","HOL":"miu_qos_tb","P_PAIR":"miu_peer_pair_tb","W5_COMPARE":"miu_hol_pair_tb"}.get(case,"miu_system_tb")
-    return top,files("sim/miu/filelist_system.f"),dict(M=m,T=t,ARM=arm),case
+    if legacy or m!=6:raise ValueError("only the fixed 4I+16D+4P profile is supported")
+    if case in ("SYSTEM","PAIR"):
+        return "dist_system_tb",files("sim/miu/filelist_system.f"),dict(T=t,PAIR=int(case=="PAIR"),ARM=arm),case
+    if arm:raise ValueError("ARM parameter belongs to the product tests")
+    top,manifest={"DATA":("ddata_tb","dfilelist"),"NATIVE":("dist_native_tb","native")}[case]
+    return top,files(f"sim/dist/{manifest}.f")+[ROOT/f"sim/dist/{top}.sv"],dict(T=t),case
 
 def matrix():
-    for m in (4,6,8):
-        for t in (2,4):
-            yield m,t,0,False,list(CASES)
-            yield m,t,1,False,["W1","W4","W4_PAR","QCTL","P_PAIR","BG_PAR","BG_EXPIRE"]
-    # The removed single-AXI port suite belongs to its historical revision;
-    # it is not an acceptance matrix for the MIU-only product.
+    for t in (2,4):
+        yield 6,t,0,False,list(CASES)
+        yield 6,t,1,False,["SYSTEM"]
 
 def files(name):
     result = []
@@ -104,8 +98,7 @@ def job(a,out,case,extras):
     if a.fsdb:argv+=["+FSDB="+str(out/"window.fsdb"),f"+FROM={a.fsdb[0]}",f"+UNTIL={a.fsdb[1]}"]
     (out/"run.json").write_text(json.dumps(dict(command=argv,cache=str(cache),vcs=version),indent=2))
     rc=execute(argv,out,out/"run.log");log=(out/"run.log").read_text(errors="replace")
-    wanted="PASS scope=DMA_boundary case="+case+" "
-    if top=="miu_weight_parallel_tb":wanted="PASS weight case="+case+" "
+    wanted={"ddata_tb":"PASS D_DATA ","dist_native_tb":"PASS DIST_NATIVE ","dist_system_tb":"PASS DIST_SYSTEM "}[top]
     if rc or wanted not in log:
         raise SystemExit("FAIL or missing mandatory PASS marker: "+str(out))
     (out/"result.json").write_text(json.dumps(dict(case=case,top=top,parameters=params,
@@ -116,7 +109,7 @@ def job(a,out,case,extras):
 
 def main():
     p=argparse.ArgumentParser(__doc__)
-    p.add_argument("--m",type=int,choices=[4,6,8],default=6);p.add_argument("--t",type=int,choices=[2,4],default=4)
+    p.add_argument("--m",type=int,choices=[6],default=6);p.add_argument("--t",type=int,choices=[2,4],default=4)
     p.add_argument("--arm",type=int,choices=[0,1],default=0)
     group=p.add_mutually_exclusive_group(required=True)
     group.add_argument("--cases");group.add_argument("--acceptance",action="store_true")
@@ -154,7 +147,7 @@ def main():
         if not a.plan and any(r["status"]=="FAIL" for r in results.values()):raise SystemExit(1)
         return
     cases=a.cases.split(",")
-    if set(cases)-set(CASES):p.error("unsupported MIU case")
+    if set(cases)-set(CASES):p.error("unsupported distributed case")
     if a.fsdb and not 0<=a.fsdb[0]<a.fsdb[1]:p.error("invalid FSDB window")
     if a.plan:
         for c in cases:

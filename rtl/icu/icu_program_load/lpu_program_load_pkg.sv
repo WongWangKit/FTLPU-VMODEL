@@ -57,6 +57,7 @@ package lpu_program_load_pkg;
 		PROGRAM_TARGET_SXM_PERMUTE = 4'd6,
 		PROGRAM_TARGET_MXM_PARAM_LOAD = 4'd7,
 		PROGRAM_TARGET_MXM_BACKEND = 4'd8,
+		PROGRAM_TARGET_QCTL = 4'd9,
 		PROGRAM_TARGET_RESERVED = 4'd15
 	} lpu_program_target_kind_e;
 
@@ -113,6 +114,20 @@ package lpu_program_load_pkg;
     logic last;
     logic [127:0] data;
   } record_t;
+  // Versioned I-Desc: opcode 0x10 + kind 9. Old LOAD_IMEM never aliases
+  // the control store. QID is absolute; its low bit selects the writer.
+  localparam logic [7:0] LOAD_QCTL=8'h10;
+  function automatic logic qctl_route(input logic hem,input logic [7:0] qid,input int banks,input int mxms);
+    if(qid<208) return hem==(qid>=104) && int'(qid)-(hem?104:0)<banks;
+    return qid<228 && qid[1]==hem && int'(qid[0])<mxms;
+  endfunction
+  // Two simultaneous image targets are necessarily distinct. Destination
+  // identifies a live context until its last ACK, even across relay stalls.
+  typedef struct packed {
+    logic valid,prime,last;
+    logic [12:0] dest;
+    logic [16:0] addr;
+  } ack_t;
   typedef struct packed {logic valid;logic [3:0] kind;logic [7:0] queue_id;logic [5:0] code;} fault_t;
   function automatic int owner(input int il,input logic [3:0] kind,input logic [7:0] idx);
     return il==1 ? 0 : kind==PROGRAM_TARGET_SXM_TRANSPOSE ? 0 :

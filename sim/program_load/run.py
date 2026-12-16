@@ -13,11 +13,12 @@ p.add_argument('--jobs',type=int,default=2)
 p.add_argument('--build-root',type=Path,required=True,help='Rebuildable binaries (outside results/)')
 a=p.parse_args()
 if a.stage in ('system','mem_subsystem'):
-    p.error('historical single-AXI DUT ports; use sim/miu W1/FU_LOCAL, or run at the pre-cutover revision')
+    p.error('historical single-AXI DUT ports; use sim/dist/run.py with case system, or run at the pre-cutover revision')
 out=a.out.resolve();out.mkdir(parents=True,exist_ok=False)
 build=a.build_root.resolve();build.mkdir(parents=True,exist_ok=False)
 (out/'invocation.json').write_text(json.dumps({k:str(v) for k,v in vars(a).items()},indent=2))
-files=[ROOT/l for l in (ROOT/'sim/filelist_program_integrated.f').read_text().splitlines() if l]
+manifest='sim/dist/qctl.f' if a.stage=='qctl' else 'sim/filelist_program_integrated.f'
+files=[ROOT/l for l in (ROOT/manifest).read_text().splitlines() if l]
 test={'relay':'bparallel_relay_tb','system':'program_system_tb','qctl':'program_qctl_tb','frontends':'program_frontends_tb','mem_native':'program_mem_native_tb','mem_subsystem':'program_mem_subsystem_tb','prime_window':'program_prime_window_tb'}[a.stage]
 files.append(ROOT/f'sim/program_load/{test}.sv')
 (out/'sources.json').write_text(json.dumps({str(f.relative_to(ROOT)):hashlib.sha256(f.read_bytes()).hexdigest() for f in files},indent=2))
@@ -26,7 +27,7 @@ configs=[(4,1),(6,2),(8,2)] if a.stage=='relay' else [(256,3)]
 for width,depth in configs:
     obj=build/f'obj_{width}_{depth}';obj.mkdir()
     cmd=[a.verilator,'--cc','--exe','--main','--build','--timing','--assert','--unroll-count','8192','-Wno-fatal','-j',str(a.jobs),
-         '--output-split','10000','--Mdir',str(obj),'-f','sim/filelist_program_integrated.f',
+         '--output-split','10000','--Mdir',str(obj),'-f',manifest,
          f'sim/program_load/{test}.sv','--top-module',test]
     if a.stage=='relay':cmd += [f'-GM={width}']
     # This bench selects passive SXM/VXM stream routing; the unissued ALUs

@@ -9,7 +9,7 @@ module unified_qctl_packet_tb;
  wire [227:0] active,waits,notify,packet,srdy,done,ce;
  wire [228*32-1:0] ord,cy;
  always #5 clk=~clk;
- lpu_qctl_global_subsystem dut(.clk_i(clk),.rst_ni(rst),.clear_i(1'b0),.load_mode_i(cfg),.run_i(run),
+ qctl_fixture dut(.clk_i(clk),.rst_ni(rst),.clear_i(1'b0),.load_mode_i(cfg),.run_i(run),
  .partition_valid_i(pv),.partition_ready_o(pr),.partition_queue_i(q),.partition_base_i(addr),.partition_count_i(count),.partition_generation_i(64'd7),
  .load_valid_i(lv),.load_ready_o(lr),.load_address_i(addr),.load_data_i(data),
  .event_valid_i(ev),.event_ready_o(er),.event_tag_i(32'd55),.event_mask_i(mask),.event_generation_i(64'd7),.event_phase_i(1'b0),

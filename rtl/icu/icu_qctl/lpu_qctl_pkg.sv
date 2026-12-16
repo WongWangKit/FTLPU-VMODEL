@@ -1,4 +1,37 @@
 package lpu_qctl_pkg;
+    // Statically allocated virtual channels. Each bit is one source's
+    // reliable notification; gen/sequence implied by epoch and FIFO order.
+    typedef struct packed {
+        logic [23:0] posted;
+        logic barrier,commit,offer,phase_mode;
+        logic [7:0] winner,pivot;
+    } control_t;
+    typedef struct packed {
+        logic all_match,consumes,arrived,nominee_valid,idle,primed;
+        logic [7:0] nominee;
+        logic error;
+        logic [7:0] error_qid,error_code;
+    } feedback_t;
+    typedef struct packed {
+        logic pv,lv;
+        logic [7:0] qid;
+        logic [3:0] offset;
+        logic [4:0] count;
+        logic [8:0] base_addr;
+        logic [63:0] gen;
+        logic [95:0] data;
+    } load_t;
+    function automatic int local_qid(input int k);
+        if(k<208)return k%104;
+        return 104+((k-208)/4)*2+k%2;
+    endfunction
+    function automatic int global_qid(input int half_id,station,k);
+        if(station<6||k<8)return half_id*104+station*16+k;
+        return 208+((k-8)%5)*4+half_id*2+(k-8)/5;
+    endfunction
+    function automatic logic [7:0] priority_rank(input logic [7:0] q,pivot);
+        return q>=pivot?q-pivot:8'(228+int'(q)-int'(pivot));
+    endfunction
 	localparam integer QCTL_RECORD_WIDTH = 96;
 	localparam integer QCTL_CYCLE_WIDTH = 32;
 	localparam integer QCTL_OPCODE_WIDTH = 4;

@@ -1,12 +1,49 @@
 `timescale 1ns/1ps
 // Native four-tile numerical/calendar oracle from the single-AXI fixture,
-// driven through physical MIU ports and the I-ring. No direct iMEM writes.
-module native_chain_tb #(parameter int M=6);
+// driven through the four I links and I descriptor TCM. No direct iMEM writes.
+module native_chain_tb;
 import lpu_program_load_pkg::*;
 import lpu_miu_cfg_pkg::*;
-localparam PROBE_BYTES=32,RETURN_GROUPS=1,RETURN_EXTRA=RETURN_GROUPS-1,NI=ni(M),IL=NI/2;
+localparam PROBE_BYTES=32,RETURN_GROUPS=1,RETURN_EXTRA=RETURN_GROUPS-1,NI=4,IL=NI/2;
 logic clk_i=0,rst_ni=0;always #1 clk_i=!clk_i;
-lite_in_t ctl;lite_out_t cr;mc_out_t tx[M];mc_in_t rx[M];
+lite_in_t ctl;lite_out_t cr;mc_out_t tx[5];mc_in_t rx[5];
+wire [3:0] iarv,iarr,irv,irr;
+ax_t ia[4];r_t ir[4];
+wire [2:0] trq,trr,trv,trdy;
+rd_req_t ta[3];rd_rsp_t tr[3];
+mc_in_t din[16];lpu_dist_pkg::window_t window[2];
+for(genvar p=0;p<16;p++)assign din[p]='0;
+for(genvar h=0;h<2;h++)assign window[h]='0;
+// This service model has one table entry per RID. Backpressure a second
+// request using the same RID until its predecessor has fully returned.
+// Four payload ports and the descriptor port are physically independent.
+for(genvar p=0;p<5;p++)begin:g_adapter
+  logic live;
+  wire offered,accept,receive,ready;
+  ax_t addr;
+  if(p<4)begin
+    assign offered=iarv[p];assign addr=ia[p];assign ready=irr[p];
+    assign iarr[p]=accept;assign irv[p]=receive;assign ir[p]=rx[p].r;
+  end else begin
+    assign offered=trq[0];assign ready=trr[0];
+    assign addr='{ta[0].addr,8'b0,ta[0].len,3'd5,2'b01};
+    assign trdy[0]=accept;assign trv[0]=receive;
+    assign tr[0]='{rx[p].r.data,rx[p].r.resp,rx[p].r.last};
+  end
+  assign tx[p]='{arvalid:offered&&!live,rready:ready,ar:addr,default:'0};
+  assign accept=!live&&rx[p].arready;
+  assign receive=rx[p].rvalid;
+  always @(posedge clk_i)begin
+    if(!rst_ni)live<=0;
+    else if(offered&&accept)live<=1;
+    else if(receive&&ready)begin
+      if(!live||rx[p].r.id!=0)$fatal(1,"unexpected DDR response port=%0d",p);
+      if(rx[p].r.last)live<=0;
+    end
+  end
+end
+assign trdy[2:1]=0;assign trv[2:1]=0;assign tr[1]='0;assign tr[2]='0;
+always @(posedge clk_i)if(rst_ni&&|trq[2:1])$fatal(1,"unexpected D/P descriptor");
 logic [255:0] mem_east_edge_valid_i,mem_west_edge_valid_i;
 logic [16383:0] mem_east_edge_data_i,mem_west_edge_data_i,mem_east_edge_data_o;
 wire [255:0] mem_east_edge_valid_o;
@@ -15,17 +52,21 @@ logic [1:0] lut_config_bank_i,lut_write_bank_i;logic [5:0] lut_write_address_i;
 logic [15:0] lut_config_input_min_i,lut_config_segment_width_i,lut_write_k_i,lut_write_b_i;
 logic [49:0] lut_write_log_i;
 logic program_running_o;
-lpu_top #(.MIU_AXI_PORTS(M),.T(4),.MEM_DEPTH_ROWS(32),.ACTIVE_MEM_COLUMNS(4),
+lpu_top #(.PRODUCT_PROFILE(0),.T(4),.MEM_DEPTH_ROWS(32),.ACTIVE_MEM_COLUMNS(4),
  .PROGRAM_MEM_IMEM_DEPTH(16),.PROGRAM_MXM_IMEM_DEPTH(16),.PROGRAM_VXM_IMEM_DEPTH(32),
  .PROGRAM_ACTIVE_CONTEXTS(2),.MXM_ACCUMULATOR_BLOCK_COUNT(1)) dut(
- .clk_i,.rst_ni,.miu_ctrl_i(ctl),.miu_ctrl_o(cr),.miu_axi_i(rx),.miu_axi_o(tx),
- .miu_bank_lease_i('1),.miu_sr_lease_i('1),.miu_p_ready_i(1'b0),.miu_p_rvalid_i(1'b0),.miu_p_rsp_i('0),
+ .clk_i,.rst_ni,.miu_ctrl_i(ctl),.miu_ctrl_o(cr),
+ .i_arready_i(iarr),.i_rvalid_i(irv),.i_r_i(ir),.i_arvalid_o(iarv),.i_rready_o(irr),.i_ar_o(ia),
+ .tcm_req_o(trq),.tcm_rready_o(trr),.tcm_addr_o(ta),.tcm_ready_i(trdy),.tcm_rvalid_i(trv),.tcm_rsp_i(tr),
+ .d_axi_i(din),.push_valid_i('0),.push_lane_i('0),.push_data_i('0),
+ .window_i(window),.window_valid_i('0),.phase_start_i('0),.generation_i('0),.phase_i('0),
+ .peer_link_drained_i('1),.peer_rx_valid_i('0),.peer_tx_ready_i('0),.peer_rx_data_i('0),
  .qctl_sync_valid_i('0),.qctl_notify_ready_i('1),.qctl_mem_packet_retired_i('0),
  .lut_config_valid_i,.lut_config_bank_i,.lut_config_input_min_i,.lut_config_segment_width_i,
  .lut_write_valid_i,.lut_write_bank_i,.lut_write_address_i,.lut_write_k_i,.lut_write_b_i,.lut_write_log_i,
  .mem_east_edge_valid_i,.mem_east_edge_data_i,.mem_east_edge_valid_o,.mem_east_edge_data_o,
  .mem_west_edge_valid_i,.mem_west_edge_data_i,.program_running_o);
-ddr4_dual_channel #(.M(M)) dram(.clk(clk_i),.rst_n(rst_ni),.req(tx),.rsp(rx),
+ddr4_dual_channel #(.M(5)) dram(.clk(clk_i),.rst_n(rst_ni),.req(tx),.rsp(rx),
  .inject_unknown('0),.poison(1'b0),.poison_b(1'b0),.poison_addr(64'b0),.rbytes(),.wbytes());
 wire [31:0] program_schedule_cycle_o=dut.schedule_cycle;wire program_done_o=dut.prog_done;
 localparam P=24,L=32,C=80,B=C+23,CAP=B+7,RUN=CAP+4-1;
@@ -173,6 +214,9 @@ initial begin
     $test$plusargs("PHASE_NATIVE")||$test$plusargs("FP32")||$test$plusargs("DROP_PLANE"))
    $fatal(1,"legacy fixture mode: not a native-chain pass; use the matching historical driver");
  ctl='0;ctl.strb=15;ctl.br=1;ctl.rr=1;foreach(n[k])n[k]=0;foreach(tail[l])tail[l]=0;
+ // External-image cases do not configure the LUT. Keep both strobes
+ // deasserted until an explicit write instead of driving X into VXM.
+ lut_config_valid_i=0;lut_write_valid_i=0;
  repeat(4)@(negedge clk_i);rst_ni=1;
  fifo_test=$test$plusargs("SXM_FIFO");vector_probe=$test$plusargs("VXM_VECTOR");bad_vector=vector_probe&&$test$plusargs("BAD_VECTOR");
  file_probe=fifo_test||vector_probe||$test$plusargs("REMOTE_QUEUE");if(file_probe)external_case();
@@ -447,6 +491,13 @@ always @(posedge clk_i)if(!file_probe&&program_running_o)begin
 end
 always @(posedge clk_i)if(rst_ni&&!bad_vector&&(dut.first_fault.valid||dut.ctrl_fault||dut.stream_conflict_o||dut.mxm_fault_o||dut.sxm_fault_o||dut.vxm_fault_o))
  $fatal(1,"native chain fault C%0d first=%h",program_schedule_cycle_o,dut.first_fault);
+always @(posedge clk_i)if(rst_ni&&fifo_test)begin
+ if(|trq||(|iarv)||(|dut.consume)||(|dut.i_completed)||dut.prog_start||program_done_o)
+   $display("SXM image t=%0t TCM=%h I_AR=%h take=%h CQ=%h start=%b done=%b",$time,trq,iarv,dut.consume,dut.i_completed,dut.prog_start,program_done_o);
+ if($time==2001||$time==8001)
+   $display("SXM state t=%0t ctrl=%b load=%b ready=%b exec=%b idle=%b drain=%b fault=%h cycle=%0d issued=%0d segments=%0d",
+      $time,dut.ctrl_fault,dut.load_complete,dut.start_ready,dut.exec_ready,dut.exec_idle,dut.drained,dut.first_fault,program_schedule_cycle_o,fifo_issued,fifo_segments);
+end
 initial #50000 $fatal(1,"native chain timeout");
 `undef M
 `undef H

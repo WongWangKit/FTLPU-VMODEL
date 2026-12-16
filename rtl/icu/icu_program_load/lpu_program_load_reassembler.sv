@@ -172,10 +172,12 @@ module lpu_program_load_reassembler #(
 		end
 	end
 
-	// A new descriptor may already be queued while completed bytes of the previous
-	// image are waiting for the local Word FIFO. Retire its final word first.
+	// The old image's last word may leave while the first beat of the next
+	// image enters an empty reservoir. Never append across a stalled tail.
+	wire retire_image = reasm_word_fire && final_word_w;
 	assign config_start_w = config_fifo_dequeue_valid_i && !config_seen_q && !fault_q &&
-		!(image_active_q && image_last_seen_q);
+		(!(image_active_q && image_last_seen_q) || retire_image);
+	wire open_image = config_start_w && config_fifo_dequeue_image_first_i;
 	assign config_descriptor_illegal_w = config_start_w && (
 		(config_fifo_dequeue_byte_count_i == '0) ||
 		((config_fifo_dequeue_format_i != PROGRAM_FORMAT_96) && (config_fifo_dequeue_format_i != PROGRAM_FORMAT_128)) ||
@@ -186,26 +188,28 @@ module lpu_program_load_reassembler #(
 		 (config_fifo_dequeue_destination_i[PROGRAM_DESTINATION_HEMISPHERE_BIT] != PROGRAM_HEMISPHERE_EAST)) ||
 		((config_fifo_dequeue_scope_i == PROGRAM_SCOPE_WEST) &&
 		 (config_fifo_dequeue_destination_i[PROGRAM_DESTINATION_HEMISPHERE_BIT] != PROGRAM_HEMISPHERE_WEST)) ||
-		(config_fifo_dequeue_destination_i[11:8] > PROGRAM_TARGET_MXM_BACKEND) ||
+		(config_fifo_dequeue_destination_i[11:8] > PROGRAM_TARGET_QCTL) ||
+		(config_fifo_dequeue_destination_i[11:8] == PROGRAM_TARGET_QCTL &&
+		 config_fifo_dequeue_format_i != PROGRAM_FORMAT_96) ||
 		(config_fifo_dequeue_expected_word_count_i == '0) ||
 		({1'b0, config_fifo_dequeue_imem_base_address_i} + config_fifo_dequeue_expected_word_count_i > IMEM_DEPTH) ||
-		(config_fifo_dequeue_image_first_i && (image_active_q || (buffer_count_q != '0))) ||
-		(!config_fifo_dequeue_image_first_i && (!image_active_q ||
+		(config_fifo_dequeue_image_first_i && ((image_active_q && !retire_image) || (count_after_pop_w != '0))) ||
+		(!config_fifo_dequeue_image_first_i && (!image_active_q || retire_image ||
 			(config_fifo_dequeue_scope_i != image_scope_q) ||
 			(config_fifo_dequeue_destination_i != image_destination_q) ||
 			(config_fifo_dequeue_format_i != image_format_q) ||
 			(config_fifo_dequeue_imem_base_address_i != image_imem_base_address_q) ||
 			(config_fifo_dequeue_expected_word_count_i != image_expected_word_count_q))));
 
-	assign reasm_rsp_ready_o = config_seen_q && !fault_q &&
+	assign reasm_rsp_ready_o = (config_seen_q || (config_start_w && !config_descriptor_illegal_w)) && !fault_q &&
 		(count_after_pop_w + keep_byte_count_w <= BUFFER_BYTES);
 	assign reasm_rsp_fire = reasm_rsp_valid_i && reasm_rsp_ready_o;
 	assign config_fifo_dequeue_ready_o = reasm_rsp_fire && reasm_rsp_last_i;
 
 	assign transaction_received_next_w = transaction_received_q + keep_byte_count_w;
-	assign image_received_next_w = image_received_q + keep_byte_count_w;
-	assign expected_image_bytes_w = {16'd0, image_expected_word_count_q} *
-		(image_format_q == PROGRAM_FORMAT_96 ? 32'd12 : 32'd16);
+	assign image_received_next_w = (open_image ? 32'd0 : image_received_q) + keep_byte_count_w;
+	assign expected_image_bytes_w = {16'd0, open_image ? config_fifo_dequeue_expected_word_count_i : image_expected_word_count_q} *
+		((open_image ? config_fifo_dequeue_format_i : image_format_q) == PROGRAM_FORMAT_96 ? 32'd12 : 32'd16);
 	assign reasm_rsp_id_mismatch_w = reasm_rsp_fire && (reasm_rsp_id_i != config_fifo_dequeue_dma_id_i);
 	assign response_error_w = reasm_rsp_fire && reasm_rsp_error_i;
 	assign burst_length_mismatch_w = reasm_rsp_fire &&
@@ -297,7 +301,7 @@ module lpu_program_load_reassembler #(
 				end
 			end
 
-			if(reasm_word_fire)begin
+			if(reasm_word_fire && !open_image)begin
 				if(final_word_w)begin
 					image_active_q <= 1'b0;
 					image_last_seen_q <= 1'b0;
