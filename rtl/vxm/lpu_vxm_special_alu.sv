@@ -5,7 +5,9 @@ module lpu_vxm_special_alu #(
   parameter integer LUT_BANK_WIDTH =
     LUT_BANK_COUNT <= 1 ? 1 : $clog2(LUT_BANK_COUNT),
   parameter integer LUT_ADDRESS_WIDTH =
-    LUT_ENTRY_COUNT <= 1 ? 1 : $clog2(LUT_ENTRY_COUNT)
+    LUT_ENTRY_COUNT <= 1 ? 1 : $clog2(LUT_ENTRY_COUNT),
+  // Only with an exclusive, fixed one-cycle LUT response (see special_pair_ii1).
+  parameter bit EXPERIMENTAL_FP32_II1 = 1'b0
 ) (
   input  logic                         clk_i,
   input  logic                         rst_ni,
@@ -503,9 +505,12 @@ module lpu_vxm_special_alu #(
   );
 
   always_comb begin
-    // One request per physical ALU may be outstanding. A lookup can remain
-    // in read_meta_valid_q for an arbitrary number of arbitration cycles.
-    ready_o = !(stage0_valid_q || read_meta_valid_q ||
+    // Legacy arbitration can hold read metadata for an arbitrary interval.
+    // Restrict the pipelined variant to FP32: a low-precision EXP would
+    // otherwise share the late Horner coefficient multiplier with an older row.
+    ready_o = EXPERIMENTAL_FP32_II1 ?
+      (rst_ni && data_format_i == VXM_FORMAT_FP32) :
+      !(stage0_valid_q || read_meta_valid_q ||
                 multiply_valid_q || add_valid_q ||
                 exp_horner1_valid_q || exp_horner2_valid_q ||
                 exp_base_valid_q || reciprocal_multiply_valid_q ||
@@ -1079,6 +1084,8 @@ module lpu_vxm_special_alu #(
       lut_fault_o <= 1'b0;
     end else begin
       lut_fault_o <=
+        (EXPERIMENTAL_FP32_II1 &&
+         ((read_meta_valid_q && read_meta_lookup_q) != lut_read_valid_i)) ||
         (reciprocal_linear_enable && reciprocal_linear_fault) ||
         (rsqrt_linear_enable && rsqrt_linear_fault) ||
         (rsqrt_square_valid_q && rsqrt_correction_fault);
@@ -1295,7 +1302,7 @@ module lpu_vxm_special_alu #(
       // Direct results advance immediately. LUT results hold their metadata
       // until the one-cycle Lane SRAM service returns the tagged response.
       if (read_meta_valid_q &&
-          (!read_meta_lookup_q || lut_read_valid_i))
+          (EXPERIMENTAL_FP32_II1 || !read_meta_lookup_q || lut_read_valid_i))
         read_meta_valid_q <= 1'b0;
 
       if (stage0_valid_q) begin
