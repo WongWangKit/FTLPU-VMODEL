@@ -3,7 +3,7 @@
 // driven through the four I links and I descriptor TCM. No direct iMEM writes.
 module native_chain_tb;
 import lpu_program_load_pkg::*;
-import lpu_miu_cfg_pkg::*;
+import lpu_dma_abi_pkg::*;
 localparam PROBE_BYTES=32,RETURN_GROUPS=1,RETURN_EXTRA=RETURN_GROUPS-1,NI=4,IL=NI/2;
 logic clk_i=0,rst_ni=0;always #1 clk_i=!clk_i;
 lite_in_t ctl;lite_out_t cr;mc_out_t tx[5];mc_in_t rx[5];
@@ -11,7 +11,7 @@ wire [3:0] iarv,iarr,irv,irr;
 ax_t ia[4];r_t ir[4];
 wire [2:0] trq,trr,trv,trdy;
 rd_req_t ta[3];rd_rsp_t tr[3];
-mc_in_t din[16];lpu_dist_pkg::window_t window[2];
+mc_in_t din[16];lpu_dma_topology_pkg::window_t window[2];
 for(genvar p=0;p<16;p++)assign din[p]='0;
 for(genvar h=0;h<2;h++)assign window[h]='0;
 // This service model has one table entry per RID. Backpressure a second

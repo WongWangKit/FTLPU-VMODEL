@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 module bparallel_relay_tb import lpu_program_load_pkg::*; #(parameter int M=6);
-  localparam NI=lpu_miu_cfg_pkg::ni(M),IL=NI/2;
+  localparam NI=lpu_dma_abi_pkg::ni(M),IL=NI/2;
   bit clk,rst,clear;always #1 clk=~clk;
   logic [NI-1:0] v,ready,ov,orr,idle,fault;
   record_t [NI-1:0] r,o;record_t [7*NI-1:0] region;

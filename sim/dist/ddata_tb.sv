@@ -1,6 +1,6 @@
 // Physical-fabric and DDR models terminate the D-plane boundary only.
 // This regression does not claim actual SRAM or compute coverage.
-module ddata_tb import lpu_miu_cfg_pkg::*,lpu_dist_pkg::*; #(
+module ddata_tb import lpu_dma_abi_pkg::*,lpu_dma_topology_pkg::*; #(
   parameter int T=4,O_R=24,O_W=16,localparam int F=8,V=8*T
 );
   logic clk_i=0,rst_ni=0;
@@ -15,8 +15,9 @@ module ddata_tb import lpu_miu_cfg_pkg::*,lpu_dist_pkg::*; #(
   logic [31:0] wd,rd;
   logic [4*F-1:0] protect,readable,external_claim,inflight,reader_mask,reader_enter;
   logic reader_fault;
-  logic [1:0] page_free;
-  lpu_dist_data #(.T(T),.F(F),.ROWS(1024),.O_R(O_R),.O_W(O_W)) dut(.*);
+  logic [1:0] page_free,page_credit=3;
+  wire page_watch;
+  lpu_dma_data_ports #(.T(T),.F(F),.ROWS(1024),.O_R(O_R),.O_W(O_W)) dut(.*);
   function automatic logic [7:0] pat(input int n);
     return 8'((n*13)^(n>>5)^(n>>11));
   endfunction
@@ -48,6 +49,29 @@ module ddata_tb import lpu_miu_cfg_pkg::*,lpu_dist_pkg::*; #(
       logic [255:0] stores[8];
       logic [7:0] store_valid;
       logic [31:0] commit_pipe[2];
+      // Migrated lane-context and shared-W assertions: observable AXI
+      // beats and held Native requests, not the retired shared selector.
+      bit aw_hold,w_hold,ar_hold,store_hold;
+      ax_t aw_prev,ar_prev;
+      w_t w_prev;
+      native_req_t store_prev;
+      d_desc_t store_context;
+      always @(posedge clk_i)begin
+        if(!rst_ni)begin aw_hold=0;ar_hold=0;w_hold=0;store_hold=0;end
+        else begin
+          if(aw_hold&&(!axi_o[p].awvalid||axi_o[p].aw!==aw_prev))$fatal(1,"AW changed on stall");
+          if(ar_hold&&(!axi_o[p].arvalid||axi_o[p].ar!==ar_prev))$fatal(1,"AR changed on stall");
+          if(w_hold&&(!axi_o[p].wvalid||axi_o[p].w!==w_prev))$fatal(1,"W changed on stall");
+          if(store_hold&&st[p].valid&&(st[p]!==store_prev||
+             dut.g_port[p].port_i.writes.saved!==store_context))$fatal(1,"store identity on stall");
+          aw_prev=axi_o[p].aw;ar_prev=axi_o[p].ar;w_prev=axi_o[p].w;
+          store_prev=st[p];store_context=dut.g_port[p].port_i.writes.saved;
+          aw_hold=axi_o[p].awvalid&&!axi_i[p].awready;
+          ar_hold=axi_o[p].arvalid&&!axi_i[p].arready;
+          w_hold=axi_o[p].wvalid&&!axi_i[p].wready;
+          store_hold=st[p].valid&&!st_rsp[p].ready;
+        end
+      end
       ax_t aw_q;
       bit aw_seen,w_seen;
       logic [31:0] addr_q;
@@ -346,7 +370,9 @@ module ddata_tb import lpu_miu_cfg_pkg::*,lpu_dist_pkg::*; #(
     goal++;ne++;wait_cq(0,goal,ne);
     if(confirmed[4]!=0||readable[4]||!readable[6]||isolated!=0||
        (T==2&&packed_returns==0))$fatal(1,"expiry leaked");
-    csr('h281c,300);csr('h2824,0);csr('h281c,301);csr('h2824,1);
+    csr('h281c,300);csr('h2824,0);csr('h281c,301);page_credit=1;csr('h2824,1,1);
+    if(!readable[6])$fatal(1,"manual free without credit");
+    page_credit=3;csr('h2824,1);
     $display("WEIGHT cross,serial,expiry,poison,plan-reject checked");
     pause[4]=0;
     for(int fail_read=0;fail_read<2;fail_read++)begin
@@ -360,6 +386,11 @@ module ddata_tb import lpu_miu_cfg_pkg::*,lpu_dist_pkg::*; #(
       csr('h2824,0,1);inflight[4]=1;reader_mask=0;
       repeat(3)@(negedge clk_i);
       if(!readable[4]||page_free!=0)$fatal(1,"reader tail still live");
+      if(!fail_read)begin
+        page_credit=2;inflight=0;repeat(4)@(negedge clk_i);
+        if(page_free||!readable[4]||!page_watch)$fatal(1,"lost deferred free");
+        page_credit=3;
+      end
       reader_fault=fail_read;inflight=0;@(negedge clk_i);reader_fault=0;
       if(readable[4]||page_free!=(fail_read?0:1)||protect[4]!=fail_read)
         $fatal(1,"automatic release error");
@@ -375,6 +406,11 @@ module ddata_tb import lpu_miu_cfg_pkg::*,lpu_dist_pkg::*; #(
     ra='h2890;@(negedge clk_i);if(rd[31:24]!==8'h83)$fatal(1,"first fault changed");
     ra='h2894;@(negedge clk_i);if(rd[31:24]!==8'h91)$fatal(1,"BID fault missing");
     unknown_r=0;unknown_b=0;
+    // A silent gap and then another old response do not revive either ID.
+    repeat(8)@(negedge clk_i);
+    unknown_b=1;unknown_r=1;repeat(2)@(negedge clk_i);
+    if(isolated!==3||take[1:0]!=0||completed[1:0]!=0||cq[0]!=goal)$fatal(1,"old response reused");
+    unknown_b=0;unknown_r=0;
     for(int j=0;j<2;j++)begin
       rst_ni=0;repeat(4)@(negedge clk_i);rst_ni=1;
       early_last=j==0;late_last=j==1;

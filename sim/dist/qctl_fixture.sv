@@ -63,9 +63,12 @@ module qctl_fixture #(
 	output logic [7:0] fault_code_o
 );
   import lpu_qctl_pkg::*;
-  lpu_miu_cfg_pkg::qout_t cfg;
+  lpu_dma_abi_pkg::qout_t cfg;
   feedback_t fb[2];load_t load;control_t ctl;
   logic [23:0] complete_valid=0,complete_failed=0;
+  logic [23:0] reserve_valid=0;
+  wire [23:0] credit_ready;
+  wire route_idle;
   logic [23:0][7:0] complete_id=0;
   logic [3:0] qwrite=0,qlast=0;
   wire [3:0] wrote;
@@ -88,6 +91,7 @@ module qctl_fixture #(
   end
   lpu_qctl_routes u(.clk_i,.rst_ni,.cfg,.active(queue_active_o),.phase_mode(event_phase_i),
     .receipt_ready(receipt_ready_i),.complete_valid,.complete_failed,.complete_id,.fb,.ctl,.load,
+    .reserve_valid,.reserve_id(complete_id),.credit_ready,.route_idle,
     .partition_ready(partition_ready_o),.load_ready(load_ready_o),.event_ready(event_ready_o),
     .receipt_valid(receipt_valid_o),.receipt_generation(receipt_generation_o),
     .receipt_cycle(receipt_cycle_o),.receipt_tag(receipt_tag_o),.primed(all_primed_o),.done(all_done_o),

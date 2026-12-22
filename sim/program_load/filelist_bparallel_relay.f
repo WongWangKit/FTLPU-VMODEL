@@ -1,5 +1,5 @@
 rtl/core/lpu_pkg.sv
-rtl/miu/lpu_miu_cfg_pkg.sv
+rtl/dma_distributed/lpu_dma_abi_pkg.sv
 rtl/icu/icu_program_load/lpu_program_load_pkg.sv
 rtl/icu/icu_program_distribute/lpu_program_distribute_relay.sv
 rtl/icu/icu_program_distribute/lpu_program_distribute_relay_chain.sv

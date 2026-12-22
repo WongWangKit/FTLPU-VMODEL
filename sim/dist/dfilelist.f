@@ -1,7 +1,8 @@
-rtl/miu/lpu_miu_cfg_pkg.sv
-rtl/dist/lpu_dist_pkg.sv
-rtl/dist/lpu_dist_dread.sv
-rtl/dist/lpu_dist_dwrite.sv
-rtl/dist/lpu_dist_dport.sv
-rtl/dist/lpu_dist_dpage.sv
-rtl/dist/lpu_dist_data.sv
+rtl/dma_distributed/lpu_dma_abi_pkg.sv
+rtl/dma_distributed/lpu_dma_topology_pkg.sv
+rtl/dma_distributed/lpu_dma_axi_read.sv
+rtl/dma_distributed/lpu_dma_axi_write.sv
+rtl/dma_distributed/lpu_dma_transfer_checks_pkg.sv
+rtl/dma_distributed/lpu_dma_data_port.sv
+rtl/dma_distributed/lpu_dma_weight_page_manager.sv
+rtl/dma_distributed/lpu_dma_data_ports.sv

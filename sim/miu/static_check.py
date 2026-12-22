@@ -65,9 +65,10 @@ def command(case,workload):
         b.visit(lookup_table={s.ast.SymbolKind.Instance:on_instance})
         for name in sorted(counts):
             print("INSTANCE",name,counts[name],sample[name])
-        for name, count in {"lpu_dist_dport":16,"lpu_dist_native":2,
+        for name, count in {"lpu_dma_data_port":16,"lpu_dma_native_transport":2,
                             "lpu_peer_subsystem":4,"lpu_qctl_station":14,
-                            "lpu_program_read_burst":4}.items():
+                            "lpu_program_read_burst":4,"lpu_dma_bank_group_arbiter":26,
+                            "lpu_qctl_mem_transport":208,"lpu_qctl_controller":228}.items():
             if counts[name]!=count:raise ValueError((name,counts[name],count))
         print(f"STATIC T={t} ARM={arm} 4I+16D+4P")
     return 0

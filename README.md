@@ -1,13 +1,14 @@
 # FTLPU-VMODEL
 
 SystemVerilog implementation and verification workspace for the FTLPU LPU.
-The current product entry point is the multi-port MIU top, `rtl/lpu_top.sv`.
-See [B-Parallel integration, CSR ABI and XSim evidence](docs/B_PARALLEL_MIU_INTEGRATION.md)
-and the [ICU module hierarchy](docs/icu_module_hierarchy.md).
+The product entry is [lpu_top](rtl/lpu_top.sv), fixed **4 I-AXI + 16 D-AXI + 4 Peer**.
+See [distributed DMA](sim/dist/README.md), [software boundary](docs/DISTRIBUTED_HANDOFF.md)
+and [legacy assertion inventory](sim/legacy/README.md). The [B-Parallel MIU
+report](docs/B_PARALLEL_MIU_INTEGRATION.md) is historical.
 
 ## Current status
 
-- The instruction rings feed two (M=4) or four (M=6/8) ordered 256-bit MIU
+- The four 256-bit instruction rings feed four ordered instruction
   read clients. Each produces 128-bit records for its assigned hemisphere
   relay chain; central VXM queues bypass the chain. The four FU types write
   private instruction SRAM and start from the chip-wide synchronous control.
@@ -30,7 +31,7 @@ rtl/sxm/          Transpose/Permute control and byte datapath
 rtl/vxm/          VXM control, operand orchestration, ALU, math, and routing
 rtl/icu/icu_program_load/       Instruction read clients and byte reassembly
 rtl/icu/icu_program_distribute/ Physical B-Parallel relay chains
-rtl/miu/          Multi-port memory interface, rings and AXI-Lite control
+rtl/dma_distributed/  Fixed DMA ports, local bank grants, rings, credit and AXI-Lite control
 rtl/lpu_top.sv    Product top: instruction/data DMA, Peer, ICUs and execution
 sim/tb/           Smoke and functional architecture tests
 sim/cmodel/       C-model golden-vector generators
@@ -48,6 +49,18 @@ Native MEM/MXM module regressions use Icarus Verilog:
 - [Icarus Verilog](https://steveicarus.github.io/iverilog/) for simulation
 
 ## Quick start
+
+Maintain only rtl/filelist_product.f. Run `python -B scripts/product_filelists.py --write`
+after edits and check with `python -B scripts/product_filelists.py`.
+The flat sim filelists are generated mirrors for existing tools.
+
+Windows product regression (fresh output paths, shared XSim queue):
+
+~~~powershell
+python -B sim/dist/run.py D:/LPU-scratch/product-pair system --pair
+python -B sim/dist/qctl_run.py D:/LPU-scratch/product-q qctl_top_tb qctl_write_tb
+python -B sim/dist/run_cleanup_units.py D:/LPU-scratch/product-units
+~~~
 
 Linux/macOS:
 
@@ -84,7 +97,7 @@ Regenerate only the C-model golden vectors:
 ./scripts/generate_cmodel_vectors.sh
 ```
 
-Run only the C-model-generated RTL SmolLM2 FFN regression:
+Historical direct-host RTL FFN only (requires the frozen host-interface version; not a product test):
 
 ```bash
 ./scripts/smollm2_ffn.sh
@@ -197,9 +210,9 @@ unit test covers Stream, Immediate, Previous, Original/Auxiliary, Accumulator,
 and Feedback paths as well as the same physical stage changing role with chain
 length. A vectorized FP16 boundary module also assembles each stage block's
 hard-wired LHS/RHS byte-stream pairs for all eight lanes; no stream identity is
-stored in the compact instruction. `lpu_vxm_datapath_stage` combines that
-boundary with eight lane-local MUXes and presents one physical stage's parallel
-ALU request interface.
+stored in the compact instruction. The former standalone stage wrapper
+belongs to the frozen direct-host implementation; the current implementation
+is selected by rtl/filelist_product.f.
 
 At each Tile chain head, a fixed pair of byte streams supplies 16 bits per
 lane per cycle. An FP16/BF16 source is captured in one beat; an FP32 source is

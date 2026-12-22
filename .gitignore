@@ -32,6 +32,7 @@ __pycache__/
 .pytest_cache/
 
 # Local design documents and architecture research (kept on this workstation)
+/VCS/部署文档/
 /spec_new_*/
 /docs_zh/
 /research/
@@ -47,13 +48,6 @@ __pycache__/
 /fpga/test/**/README.md
 /fpga/test/**/results/
 /fpga/tmp/
-
-# Publish only the current SXM contract/checklist, not local archives/research.
-!/spec_new_c7ae225/
-/spec_new_c7ae225/*
-!/spec_new_c7ae225/sxm设计与参数化方案.md
-!/spec_new_c7ae225/SXM三角主设计回归测试清单.md
-!/spec_new_c7ae225/脑测与架构探索文件存放约定.md
 
 # Additional reconstructible build products. Do not ignore .mem/.hex test inputs.
 tmp/

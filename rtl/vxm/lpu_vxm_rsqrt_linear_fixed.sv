@@ -17,55 +17,6 @@ module lpu_vxm_rsqrt_linear_fixed (
   import lpu_pkg::*;
   import lpu_vxm_math_pkg::*;
 
-  function automatic logic [15:0] round_shift_uq1_15(
-    input logic [15:0] value,
-    input integer shift
-  );
-    logic [15:0] retained;
-    logic [15:0] discarded;
-    logic [15:0] mask;
-    logic [15:0] halfway;
-    begin
-      if (shift == 0) begin
-        round_shift_uq1_15 = value;
-      end else begin
-        retained = value >> shift;
-        mask = (16'b1 << shift) - 1'b1;
-        discarded = value & mask;
-        halfway = 16'b1 << (shift-1);
-        if ((discarded > halfway) ||
-            ((discarded == halfway) && retained[0]))
-          retained = retained + 1'b1;
-        round_shift_uq1_15 = retained;
-      end
-    end
-  endfunction
-
-  function automatic logic [31:0] fixed_to_fp32(
-    input logic [39:0] magnitude,
-    input integer fraction_bits
-  );
-    integer leading_bit;
-    integer exponent;
-    logic [39:0] normalized;
-    begin
-      leading_bit = -1;
-      normalized = 40'b0;
-      for (integer bit_index = 0; bit_index < 40; bit_index++)
-        if (magnitude[bit_index])
-          leading_bit = bit_index;
-      if (leading_bit < 0) begin
-        fixed_to_fp32 = 32'b0;
-      end else begin
-        exponent = 127 + leading_bit - fraction_bits;
-        if (leading_bit <= 23)
-          normalized = magnitude << (23-leading_bit);
-        else
-          normalized = magnitude >> (leading_bit-23);
-        fixed_to_fp32 = {1'b0, exponent[7:0], normalized[22:0]};
-      end
-    end
-  endfunction
 
   logic [15:0] active_k;
   logic [15:0] active_b;

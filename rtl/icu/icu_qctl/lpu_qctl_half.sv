@@ -1,5 +1,5 @@
 module lpu_qctl_half import lpu_qctl_pkg::*; #(parameter int H=0)(
-  input logic clk_i,rst_ni,input lpu_miu_cfg_pkg::qout_t cfg,
+  input logic clk_i,rst_ni,input lpu_dma_abi_pkg::qout_t cfg,
   input control_t ctl,input load_t load,
   input logic [113:0] sync_i,notify_ready,retired,
   output logic [113:0] active,ce,primed,done,waiting,sync_ready,notify_v,packet,fire,
@@ -11,6 +11,7 @@ module lpu_qctl_half import lpu_qctl_pkg::*; #(parameter int H=0)(
   feedback_t state[7];
   wire [6:0][1:0] accepted;
   logic [23:0] hop[7],branch[7],forward_mask[7];
+  progress_t serial[7],delivered[7],consumed[7];
   for(genvar s=0;s<7;s++)begin:g_station
     localparam int N=s==6?18:16;
     wire [N-1:0] mask,lsync,lrdy,lret;
@@ -25,8 +26,11 @@ module lpu_qctl_half import lpu_qctl_pkg::*; #(parameter int H=0)(
       assign {cycles[A],wait_tag[A],ordinal[A]}={lc[k],lt[k],lo[k]};
     end
     wire [23:0] upstream;
-    if(s==0)assign upstream=ctl.posted;
-    else assign upstream=hop[s-1];
+    wire progress_t previous_seq,next_ack,next_credit;
+    if(s==0)begin assign upstream=ctl.posted;assign previous_seq=ctl.serial;end
+    else begin assign upstream=hop[s-1];assign previous_seq=serial[s-1];end
+    if(s==6)begin assign next_ack='1;assign next_credit='1;end
+    else begin assign next_ack=delivered[s+1];assign next_credit=consumed[s+1];end
     if(s==6)assign forward_mask[s]=branch[s];
     else assign forward_mask[s]=branch[s]|forward_mask[s+1];
     // One physically reserved lane per source; no message can be refused after
@@ -36,10 +40,26 @@ module lpu_qctl_half import lpu_qctl_pkg::*; #(parameter int H=0)(
       else if(cfg.clear_epoch)begin hop[s]<=0;branch[s]<=0;end
       else begin
         hop[s]<=upstream&forward_mask[s];
-        if(cfg.bind_route)branch[s][cfg.producer]<=|mask;
+        if(cfg.bind_route&&cfg.producer<24)branch[s][cfg.producer]<=|mask;
+      end
+    // Cumulative sequence both ways. Idempotent ACK levels use separate
+    // wires from credit; absent destinations do not participate in the min.
+    always_ff @(posedge clk_i or negedge rst_ni)
+      if(!rst_ni)begin serial[s]<=0;delivered[s]<='1;consumed[s]<='1;end
+      else if(cfg.clear_epoch)begin serial[s]<=0;delivered[s]<='1;consumed[s]<='1;end
+      else begin
+        for(int p=0;p<24;p++)if(upstream[p]&&forward_mask[s][p])serial[s][p]<=previous_seq[p];
+        for(int p=0;p<24;p++)begin
+          if(s<6 && (forward_mask[s][p]&&!branch[s][p]) && next_ack[p]==31)begin
+            delivered[s][p]<=0;consumed[s][p]<=0;
+          end else begin
+            delivered[s][p]<=state[s].delivered[p]<next_ack[p]?state[s].delivered[p]:next_ack[p];
+            consumed[s][p]<=state[s].consumed[p]<next_credit[p]?state[s].consumed[p]:next_credit[p];
+          end
+        end
       end
     lpu_qctl_station #(.H(H),.R(s)) station(
-      .clk_i,.rst_ni,.cfg,.ctl,.load,.posted(hop[s]&branch[s]),.mask,
+      .clk_i,.rst_ni,.cfg,.ctl,.load,.posted(hop[s]&branch[s]),.serial(serial[s]),.mask,
       .sync_i(lsync),.notify_ready(lrdy),.retired(lret),
       .active(act),.ce(lce),.primed(lprim),.done(ldone),.waiting(lwait),
       .sync_ready(lsr),.notify_v(lnv),.packet(lpack),.fire(lfire),
@@ -48,6 +68,7 @@ module lpu_qctl_half import lpu_qctl_pkg::*; #(parameter int H=0)(
   end
   always_comb begin
     fb='0;fb.arrived=1;fb.all_match=1;fb.consumes=1;fb.primed=1;fb.idle=1;wrote=0;
+    fb.delivered=delivered[0];fb.consumed=consumed[0];
     for(int i=0;i<7;i++)begin
       wrote|=accepted[i];
       fb.arrived&=state[i].arrived;fb.all_match&=state[i].all_match;

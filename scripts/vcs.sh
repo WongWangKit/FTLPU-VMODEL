@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# This suite includes the removed direct-host ABI. Never report a partial
+# current-product regression by skipping those checks.
+if [[ -f "$(dirname "$0")/../sim/legacy/check_frozen.py" ]]; then
+  echo "Legacy direct-host suite: see sim/legacy/README.md. Use sim/dist for current products." >&2
+  exit 2
+fi
+
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 vcs_build_dir="$repo_dir/build/vcs"
 repo_tmp_dir="$repo_dir/build/tmp"

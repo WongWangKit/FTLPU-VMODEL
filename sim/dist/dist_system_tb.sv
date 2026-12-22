@@ -14,14 +14,66 @@ module dist_system_tb #(parameter int T=4, PAIR=0, ARM=0);
   end
 endmodule
 
-module dist_node import lpu_miu_cfg_pkg::*,lpu_dist_pkg::*; #(
+module dist_node import lpu_dma_abi_pkg::*,lpu_dma_topology_pkg::*; #(
   parameter int T=4,ID=0,REMOTE=0,ARM=0,localparam int V=8*T,RB=$clog2(lpu_pkg::bank_rows_for_tiles(T))
 )(
   output bit finish_o,output wire [3:0] txv,rxr,output wire [3:0][T*64-1:0] txd,
   input wire [3:0] txr,rxv,input wire [3:0][T*64-1:0] rxd
 );
   bit clk,rst,go;
-  int cycle;
+  // Every observer sees the same one-based physical stamp, independent of active-region ordering.
+  int cycle=1;
+  wire [3:0] credit,iv,ir;
+  bit [1:0] held;
+  // Retain old pair checks at product pins and the local commit boundary.
+  // D-DMA also writes these banks earlier: start counting at RX handshake.
+  bit [1:0] rx_seen;
+  bit [T-1:0] rx_written[2];
+  bit [1:0][T*64-1:0] held_data;
+  int stalled[2],accepted[2],sent_cq[2],credited[2],tail_commit[2],received_cq[2];
+  wire [2*T-1:0] peer_commit=dut.gen_hemisphere[1].u_half.u_mem_subsystem.normal_write_committed[2*T-1:0];
+  always @(posedge clk)for(int p=0;p<2;p++)begin
+    if(!rst)begin
+      rx_seen[p]=0;rx_written[p]='0;
+      held[p]=0;stalled[p]=0;accepted[p]=0;sent_cq[p]=0;
+      credited[p]=0;tail_commit[p]=0;received_cq[p]=0;
+    end else begin
+      if(held[p] && (txv[p]!==1 || txd[p]!==held_data[p]))
+        $fatal(1,"TX lane %d changed during backpressure",4+p);
+      held[p]=txv[p]&&!txr[p];
+      if(held[p])begin held_data[p]=txd[p];stalled[p]++;end
+      if(txv[p]&&txr[p])begin
+        if(accepted[p] || txd[p] !== (T*64)'(pattern(p,ID)))$fatal(1,"duplicate TX or bad bytes");
+        accepted[p]=cycle;
+      end
+      if(dut.completed[20+p])begin
+        if(sent_cq[p] || !accepted[p] || cycle<=accepted[p])$fatal(1,"TX completion order");
+        sent_cq[p]=cycle;
+      end
+      if(credit[2+p])begin
+        if(!rx_seen[p] || credited[p])$fatal(1,"credit without unique prior RX");
+        credited[p]=cycle;
+      end
+      if(rxv[2+p]&&rxr[2+p])begin
+        if(rx_seen[p] || rxd[2+p] !== (T*64)'(pattern(p,REMOTE)))$fatal(1,"duplicate RX or bad bytes");
+        rx_seen[p]=1;
+      end
+      if(rx_seen[p])for(int k=0;k<T;k++)if(peer_commit[p*T+k])begin
+        if(!credited[p] || rx_written[p][k] || (k>0 && !rx_written[p][k-1]))
+          $fatal(1,"missing credit or duplicate/out-of-order tile %0d",k);
+        rx_written[p][k]=1;
+        if(k==T-1)tail_commit[p]=cycle;
+      end
+      if(dut.completed[22+p])begin
+        if(received_cq[p] || rx_written[p]!=='1 || cycle<=tail_commit[p])
+          $fatal(1,"RX completion before all committed tiles");
+        received_cq[p]=cycle;
+      end
+    end
+  end
+  bit phase_bad,chain_active,chain_error;
+  int c0,c1,cwait,nerr,nar,cbegin,c_accept,commit0,commit1;
+  wire [415:0] real_commit=dut.gen_hemisphere[0].u_half.u_mem_subsystem.normal_write_committed;
   always #1 clk=!clk;
   lite_in_t ci;
   lite_out_t co;
@@ -36,7 +88,6 @@ module dist_node import lpu_miu_cfg_pkg::*,lpu_dist_pkg::*; #(
   wire [4:0] pr;
   wire [63:0] ev;
   wire [19:0] iso;
-  wire [3:0] credit,iv,ir;
   ax_t ia[4];r_t iq[4];
   bit [3:0] rv;
   wire [2:0] tv,tr;
@@ -119,7 +170,7 @@ module dist_node import lpu_miu_cfg_pkg::*,lpu_dist_pkg::*; #(
     .d_axi_i(di),.d_axi_o(do_),.i_arvalid_o(iv),.i_arready_i(~rv),.i_ar_o(ia),
     .i_rvalid_i(rv),.i_rready_o(ir),.i_r_i(iq),
     .window_i(win),.window_valid_i(wv),.window_ready_o(wr),.native_fault_o(nf),
-    .phase_start_i(go),.generation_i(64'd1),.phase_i(32'd1),
+    .phase_start_i(go),.generation_i(64'd1),.phase_i(phase_bad?32'd2:32'd1),
     .push_valid_i(pv),.push_lane_i(pl),.push_data_i(pd),.push_ready_o(pr),
     .tcm_req_o(tv),.tcm_rready_o(tr),.tcm_addr_o(ta),.tcm_ready_i(~tvalid),
     .tcm_rvalid_i(tvalid),.tcm_rsp_i(tq),
@@ -200,14 +251,29 @@ module dist_node import lpu_miu_cfg_pkg::*,lpu_dist_pkg::*; #(
   bit part;
   d_desc_t tdesc;
   always @(posedge clk)if(rst)begin
-    cycle++;
+    cycle<=cycle+1;
     if(recovering)begin
       failures+=$countones(dut.complete_failed);
       if(|iv||run||ev[62]||ev[53])$fatal(1,"poisoned descriptor took effect");
     end
-    if(cycle>3000 || |nf || |iso || dut.qctl_fault_o || (!recovering&&(dut.first_fault.valid|| |dut.complete_failed)))
+    if(cycle>4000 || (!phase_bad&&|nf) || |iso || (!chain_error&&dut.qctl_fault_o) || (!chain_error&&!recovering&&(dut.first_fault.valid|| |dut.complete_failed)))
       $fatal(1,"c=%d events=%h native=%b iso=%h first=%h failed=%h qctl=%b",cycle,ev,nf,iso,dut.first_fault,dut.complete_failed,dut.qctl_fault_o);
-    if(dut.qctl_fire[0])begin
+    if(chain_active)begin
+      if(real_commit[T-1])commit0=cycle;
+      if(real_commit[2*T-1])commit1=cycle;
+      if(dut.take[4])cbegin=cycle;
+      if(dut.take[5])c_accept=cycle;
+      if(dut.completed[4])c0=cycle;
+      if(dut.completed[5])c1=cycle;
+      nerr+=$countones(dut.complete_failed);
+      if(do_[0].arvalid&&di[0].arready)nar++;
+      if(do_[1].arvalid&&di[1].arready)nar++;
+      if(dut.qctl_fire[0])begin
+        if(chain_error||!ev[1]||!ev[2]||!c0||!c1||!commit0||!commit1||
+           commit0>=c0||commit1>=c1||cwait)$fatal(1,"WAIT37 missing retirement, failed, or duplicated");
+        cwait=cycle;
+      end
+    end else if(dut.qctl_fire[0])begin
       if(!ev[0] || !run)$fatal(1,"WAIT released before delivery");
       fired++;$display("WAIT35 node=%0d c=%0d",ID,cycle);
     end
@@ -241,7 +307,7 @@ module dist_node import lpu_miu_cfg_pkg::*,lpu_dist_pkg::*; #(
         seen19++;$display("W19 node=%0d t=%0d c=%0d",ID,t,cycle);
       end
     end
-    if(dut.take[5]&&!ev[0])$fatal(1,"early D1");
+    if(!chain_active&&dut.take[5]&&!ev[0])$fatal(1,"early D1");
     if(dut.dep_fault)$fatal(1,"dependency fault");
     if(|credit)begin pcount+=$countones(credit);$display("RX_CREDIT node=%0d c=%0d mask=%h",ID,cycle,credit);end
     if(|(txr&txv))$display("TX_ACCEPT node=%0d c=%0d mask=%h",ID,cycle,txr&txv);
@@ -260,7 +326,7 @@ module dist_node import lpu_miu_cfg_pkg::*,lpu_dist_pkg::*; #(
     for(int p=0;p<4;p++)begin
       if(iv[p]&&!rv[p])begin
         if(p==0 && ia[p].addr==65536 && ia[p].len==0)begin
-          rv[p]<=1;iq[p]<='{256'(WAIT35),8'd0,2'd0,1'b1};
+          rv[p]<=1;iq[p]<='{256'(chain_active?{32'd37,32'd7,32'd0}:WAIT35),8'd0,2'd0,1'b1};
         end else begin
         if(ia[p].len!=1||ia[p].addr!=4096*(p+1)||ia[p].id!=0)$fatal(1,"I address");
         rv[p]<=1;iq[p]<='{256'(image(p)),8'd0,2'd0,1'b0};
@@ -273,7 +339,7 @@ module dist_node import lpu_miu_cfg_pkg::*,lpu_dist_pkg::*; #(
     for(int p=0;p<16;p++)begin
       if(do_[p].arvalid&&di[p].arready)begin
         if(do_[p].ar.len!=0||do_[p].ar.addr!=4096*(p+1))$fatal(1,"read range");
-        di[p].rvalid<=1;di[p].r<='{pattern(p),do_[p].ar.id,2'd0,1'b1};
+        di[p].rvalid<=1;di[p].r<='{pattern(p),do_[p].ar.id,(chain_error&&p==0)?2'd2:2'd0,1'b1};
       end else if(di[p].rvalid&&do_[p].rready)di[p].rvalid<=0;
       di[p].awready<=cycle%5!=1;di[p].wready<=cycle%3!=2;
       if(do_[p].awvalid&&di[p].awready)begin
@@ -294,6 +360,35 @@ module dist_node import lpu_miu_cfg_pkg::*,lpu_dist_pkg::*; #(
       end else if(di[p].bvalid&&do_[p].bready)di[p].bvalid<=0;
     end
   end
+  // Use the same physical DUT for independent, serialized and failing
+  // schedules. Reset only after the preceding external responses drained.
+  task automatic chain(bit serial_path,inject_fault);
+    d_desc_t a,b;
+    i_desc_t ctrl;
+    @(negedge clk);rst=0;chain_active=1;chain_error=inject_fault;
+    repeat(6)@(negedge clk);
+    c0=0;c1=0;cwait=0;nar=0;nerr=0;cbegin=0;c_accept=0;commit0=0;commit1=0;
+    rst=1;
+    window(0,0,0,0);window(1,1,0,0);
+    @(negedge clk);go=1;@(negedge clk);go=0;
+    if(serial_path)csr('h4214,'h0104);
+    csr('h4168,1);csr('h4120,1);csr('h4150,1<<17);csr('h4164,1);
+    csr('h4100,1);csr('h4128,37);csr('h4170,'h0205);
+    ctrl='0;ctrl.opcode=8'h10;ctrl.kind=9;ctrl.words=1;ctrl.bytes=12;
+    ctrl.addr=65536;ctrl.signal_id=8'hb0;
+    push(0,0,ctrl);wait(ev[48]);csr('h4168,0);csr('h4168,2);
+    a=desc(0,0,0);a.signal_id='h81;
+    b=desc(1,0,0);b.dep_id=serial_path?'h81:0;b.signal_id='h82;
+    push(1,0,a[255:0]);push(1,0,a[511:256]);push(1,1,b[255:0]);push(1,1,b[511:256]);
+    repeat(150)@(negedge clk);
+    if(!c0||!c1||!cbegin||!c_accept||(serial_path&&c_accept<=c0))$fatal(1,"chain order");
+    if(inject_fault)begin
+      if(nerr!=2||nar!=1||!dut.qctl_fault_o||ev[2:1]!=0||cwait||commit0||commit1)
+        $fatal(1,"chain poison leaked nerr=%d nar=%d",nerr,nar);
+    end else if(nerr||nar!=2||!cwait)$fatal(1,"lost WAIT37");
+    $display("CHAIN node=%0d serial=%b error=%b begin=%0d last0=%0d cq0=%0d admit1=%0d last1=%0d cq1=%0d wait37=%0d elapsed=%0d",
+      ID,serial_path,inject_fault,cbegin,commit0,c0,c_accept,commit1,c1,cwait,cwait?cwait-cbegin:0);
+  endtask
   initial begin
     ci='0;ci.rr=1;ci.br=1;ci.strb=15;tdesc=desc(0,0,0);
     for(int i=0;i<16;i++)begin di[i]='0;di[i].arready=1;end
@@ -350,7 +445,8 @@ module dist_node import lpu_miu_cfg_pkg::*,lpu_dist_pkg::*; #(
       d='0;d.opcode=PEER_SEND;d.bank=p;d.stream=30+p;d.lane=4+p;d.row=4;d.count=1;d.signal_id=8'ha0+p;
       push(3,p,d);
     end
-    repeat(65+ID*7)@(posedge clk);
+    // Even the slower second Store must reach TX valid before the receiver posts.
+    repeat(97+ID*7)@(posedge clk);
     for(int p=0;p<2;p++)begin
       p_desc_t d;
       d='0;d.opcode=PEER_RECV;d.hem=1;d.bank=p;d.stream=30+p;d.lane=4+p;d.row=8;d.count=1;d.signal_id=8'ha2+p;
@@ -371,8 +467,28 @@ module dist_node import lpu_miu_cfg_pkg::*,lpu_dist_pkg::*; #(
     wait(ev[62]);csr('h20,1);wait(ev[63]);
     for(int p=0;p<4;p++)if(icount[p]!=4)$fatal(1,"I count node=%0d lane=%0d counts=%h",ID,p,icount);
     if(seen19!=T||fired!=1)$fatal(1,"W19/WAIT missing %0d/%0d",seen19,fired);
+    for(int p=0;p<2;p++)begin
+      $display("LINK node=%0d lane=%0d blocked=%0d handshake=%0d tx_cq=%0d local_rx_credit=%0d last_tile=%0d rx_cq=%0d",
+        ID,4+p,stalled[p],accepted[p],sent_cq[p],credited[p],tail_commit[p],received_cq[p]);
+      if(!stalled[p] || !accepted[p] || sent_cq[p]<=accepted[p] ||
+         !credited[p] || tail_commit[p]<=credited[p] || received_cq[p]<=tail_commit[p])
+        $fatal(1,"late peer/commit ordering node=%d lane=%d",ID,4+p);
+    end
     if(issues!=4)$fatal(1,"consumer count %d",issues);
     $display("CHECK node=%0d c=%0d D=16 stores=18 peer=2 I=4 issue=%0d",ID,cycle,issues);
+    chain(0,0);chain(1,0);chain(1,1);
+    // East alone has an outstanding reservation; west must not advance.
+    rst=0;chain_active=0;chain_error=0;
+    repeat(6)@(negedge clk);rst=1;
+    @(negedge clk);go=1;@(negedge clk);go=0;
+    win[0]='{64'd1,32'd1,32'd1,32'd0,32'd300,32'd4,7'd4,4'd0,1'b0,1'b0};
+    wv=1;@(posedge clk);if(!wr[0])$fatal(1,"east config");
+    @(negedge clk);wv=0;repeat(7)@(negedge clk);
+    if(dut.phase_ready!==2'b10)$fatal(1,"one-side phase setup");
+    phase_bad=1;go=1;@(negedge clk);go=0;
+    if(nf!==3||dut.gen_hemisphere[0].u_half.u_mem_subsystem.u_native_transport.phase_q!=1||
+       dut.gen_hemisphere[1].u_half.u_mem_subsystem.u_native_transport.phase_q!=1)$fatal(1,"split phase");
+    $display("REJECT_PHASE node=%0d east_only_busy simultaneous_fault=%h",ID,nf);
     finish_o=1;
   end
 endmodule

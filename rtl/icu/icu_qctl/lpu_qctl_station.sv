@@ -3,8 +3,9 @@
 module lpu_qctl_station import lpu_qctl_pkg::*; #(
   parameter int H=0,R=0,N=R==6?18:16
 )(
-  input logic clk_i,rst_ni,input lpu_miu_cfg_pkg::qout_t cfg,
+  input logic clk_i,rst_ni,input lpu_dma_abi_pkg::qout_t cfg,
   input control_t ctl,input load_t load,input logic [23:0] posted,
+  input progress_t serial,
   input logic [N-1:0] mask,sync_i,notify_ready,retired,
   output logic [N-1:0] active,ce,primed,done,waiting,sync_ready,notify_v,packet,fire,
   output logic [N-1:0][31:0] cycles,wait_tag,ordinal,
@@ -16,6 +17,7 @@ module lpu_qctl_station import lpu_qctl_pkg::*; #(
   logic [N-1:0] arrived,bound,barrier,offer_pending,matching,errors,ack,write_ok;
   logic [N-1:0][7:0] codes;
   logic [N-1:0] quiescent;
+  logic [N-1:0][4:0] owner,seen,used;
   wire clear_i=cfg.clear_epoch;
   for(genvar k=0;k<N;k++)begin:g_local
     localparam int Q=global_qid(H,R,k), L=Q%2;
@@ -41,7 +43,7 @@ module lpu_qctl_station import lpu_qctl_pkg::*; #(
     wire [95:0] data=dma?qdata[L]:load.data;
     wire op_ok=data[63:36]==0 && (data[35:32]==QCTL_OPCODE_WAIT_EVENT ||
         ((data[35:32] inside {QCTL_OPCODE_SYNC,QCTL_OPCODE_NOTIFY})&&data[95:64]==0)||
-        (data[35:32]==QCTL_OPCODE_MEM_PACKET&&data[95:64]!=0));
+        (data[35:32]==QCTL_OPCODE_MEM_PACKET&&Q<208&&data[95:64]!=0));
     // CSR may write in arbitrary offset order. IDMA writes consecutive records.
     wire [3:0] prev_idx=4'(index-1),next_idx=4'(index+1);
     wire order_ok=(index==0||!written[prev_idx]||records[prev_idx][31:0]<=data[31:0])&&
@@ -50,9 +52,13 @@ module lpu_qctl_station import lpu_qctl_pkg::*; #(
       !written[index[3:0]] && op_ok && order_ok && !(dma&&fallback) &&
       (received==0 || is_dma==dma) && (!dma || (index==received && qlast[L]==(index+1==count)));
     assign write_ok[k]=dma && legal;
-    wire accept_static=bound[k] && posted[source];
+    assign owner[k]=source;
+    wire inbound=bound[k] && posted[source];
+    wire accept_static=inbound&&serial[source]==seen[k]+1&&seen[k]<16;
     wire compat=offer_pending[k]&&word[95:64]==tag;
-    wire direct=pending!=0 && word[95:64]==static_tag && !offer_pending[k];
+    // A future phase can arrive while an earlier ordinary WAIT still owns
+    // this head. The static and phase tag sets must be disjoint per queue.
+    wire direct=pending!=0 && word[95:64]==static_tag && !compat;
     wire consume_direct=direct&&fire[k];
     wire release_token=arrived[k]&&!ctl.barrier&&tokens!=0;
     wire ack_token=sync_i[k]&&sync_ready[k];
@@ -66,9 +72,11 @@ module lpu_qctl_station import lpu_qctl_pkg::*; #(
     assign codes[k]=ep_fault?{4'h6,ep_code}:8'h41;
     always_ff @(posedge clk_i or negedge rst_ni) begin
       if(!rst_ni)begin
+        seen[k]<=0;used[k]<=0;
         written<=0;received<=0;count<=0;cycle_count<=0;tokens<=0;
         local_fault<=0;barrier[k]<=0;bound[k]<=0;source<=0;pending<=0;offer_pending[k]<=0;
       end else if(clear_i)begin
+        seen[k]<=0;used[k]<=0;
         written<=0;received<=0;count<=0;cycle_count<=0;tokens<=0;
         local_fault<=0;barrier[k]<=0;bound[k]<=0;source<=0;pending<=0;offer_pending[k]<=0;
       end else begin
@@ -90,9 +98,15 @@ module lpu_qctl_station import lpu_qctl_pkg::*; #(
           if(bound[k])local_fault<=1;
           else begin bound[k]<=1;source<=cfg.producer;static_tag<=cfg.tag;end
         end
+        if(inbound&&serial[source]>seen[k]&&!accept_static)local_fault<=1;
+        if(accept_static)seen[k]<=serial[source];
+        if(consume_direct)used[k]<=used[k]+1;
         if(accept_static&&!consume_direct&&pending>=16)local_fault<=1;
         else pending<=pending+5'(accept_static)-5'(consume_direct);
-        if(ctl.offer&&mask[k])begin tag<=cfg.tag;offer_pending[k]<=1;end
+        if(ctl.offer&&mask[k])begin
+          if(bound[k]&&cfg.tag==static_tag)local_fault<=1;
+          else begin tag<=cfg.tag;offer_pending[k]<=1;end
+        end
         else if(fire[k]&&compat)offer_pending[k]<=0;
         if(ctl.barrier && ((notify_v[k] && barrier[k]) || (arrived[k]&&!barrier[k])))local_fault<=1;
       end
@@ -113,10 +127,15 @@ module lpu_qctl_station import lpu_qctl_pkg::*; #(
   end
   always_comb begin
     fb='0;fb.all_match=&matching;fb.consumes=&ack;
+    fb.delivered='1;fb.consumed='1;
     fb.primed=&(primed|~active);fb.idle=&(done|~active) && &quiescent;
     fb.arrived=&(arrived|~barrier);wrote=0;
     for(int i=0;i<N;i++)begin
       int id;id=global_qid(H,R,i);
+      if(bound[i])begin
+        if(seen[i]<fb.delivered[owner[i]])fb.delivered[owner[i]]=seen[i];
+        if(used[i]<fb.consumed[owner[i]])fb.consumed[owner[i]]=used[i];
+      end
       if(write_ok[i])wrote[id%2]=1;
       if(notify_v[i]&&!barrier[i]&&(!fb.nominee_valid||
         priority_rank(8'(id),ctl.pivot)<priority_rank(fb.nominee,ctl.pivot)))begin

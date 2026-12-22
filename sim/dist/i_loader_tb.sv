@@ -1,5 +1,5 @@
 `timescale 1ns/1ps
-module i_loader_tb import lpu_program_load_pkg::*,lpu_miu_cfg_pkg::*; ;
+module i_loader_tb import lpu_program_load_pkg::*,lpu_dma_abi_pkg::*; ;
   localparam int LANES=4,A='h1000,B='h2013,Q='h4003,NA=128,NB=17,NQ=3;
   bit clk,rst,clear;
   always #1 clk=!clk;

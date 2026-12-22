@@ -2,7 +2,7 @@
 // to a single lane at elaboration; a bad destination is never forwarded.
 module lpu_program_distribute_system import lpu_program_load_pkg::*; #(
   parameter int M=6,F=52,MXMS=2,parameter bit VECTOR=1,
-  localparam int NI=lpu_miu_cfg_pkg::ni(M),IL=NI/2
+  localparam int NI=lpu_dma_abi_pkg::ni(M),IL=NI/2
 )(
   input logic clk_i,rst_ni,clear_i,
   input logic [NI-1:0] valid_i,output wire [NI-1:0] ready_o,

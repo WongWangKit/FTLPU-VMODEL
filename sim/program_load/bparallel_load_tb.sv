@@ -1,5 +1,5 @@
 `timescale 1ns/1ps
-module bparallel_load_tb import lpu_program_load_pkg::*,lpu_miu_cfg_pkg::*; #(parameter int M=6);
+module bparallel_load_tb import lpu_program_load_pkg::*,lpu_dma_abi_pkg::*; #(parameter int M=6);
   localparam NI=ni(M),IL=NI/2,NW=181;
   bit clk,rst,clear;always #1 clk=!clk;
   logic [NI-1:0] cv,bad,take,done,fail,av,ar,rv,rr,v,ready,empty,rf,outer_v,vx_v_pad;

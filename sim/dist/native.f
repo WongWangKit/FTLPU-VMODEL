@@ -1,2 +1,3 @@
-rtl/dist/lpu_dist_pkg.sv
-rtl/dist/lpu_dist_native.sv
+rtl/dma_distributed/lpu_dma_topology_pkg.sv
+rtl/dma_distributed/lpu_dma_bank_group_arbiter.sv
+rtl/dma_distributed/lpu_dma_native_transport.sv

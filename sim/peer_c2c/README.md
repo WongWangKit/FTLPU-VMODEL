@@ -1,4 +1,20 @@
-# Fixed-peer product regression
+# Fixed-peer product regression · distributed AXI
+
+Use Vivado 2023.2 on PATH and a fresh directory under D:/LPU-scratch.
+The shared admission gate and content-keyed snapshot runner are mandatory.
+
+~~~powershell
+python -B sim/peer_c2c/run.py --suite t5 --bytes 32 --out D:/LPU-scratch/pair-new
+~~~
+
+16/32 select two/four tiles. t4 selects a single looped product, t5 two
+real tops. Both use dist_system_tb with fixed SR30/31 transfers, late RX,
+independent data patterns, per-tile commits, readback, W19 consumer and W5
+exclusion. dma selects ddata_tb. These tests do not accept v41 containers.
+See [preserved checks and gaps](../legacy/README.md).
+
+## Historical v41 only — do not run the following against this tree
+The original launcher and images are available at ef00bda18403b7169b0a7ea2236f09b5f1fafc05.
 From the VMODEL root with Vivado 2023.2 on PATH (Windows), choose a fresh output directory:
 ```
 python sim/peer_c2c/run.py --suite t4 --bytes 32 --out C:/temp/peer-t4-32

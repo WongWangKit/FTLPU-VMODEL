@@ -1,5 +1,5 @@
 module dist_control_tb;
-  import lpu_miu_cfg_pkg::*;
+  import lpu_dma_abi_pkg::*;
   bit clk,rst;
   always #1 clk=!clk;
   lite_in_t ci;lite_out_t co;
@@ -20,18 +20,19 @@ module dist_control_tb;
   bit [1:0] page;
   wire [23:0] allow,reject;
   wire dep_fault;
-  lpu_dist_fetch #(.N(16),.BEATS(2),.PORTS(2)) fetch(
+  wire [1:0] page_credit;
+  lpu_dma_descriptor_ingress #(.N(16),.BEATS(2),.PORTS(2)) fetch(
     .clk_i(clk),.rst_ni(rst),.push_valid(pv),.push_lane(lane),.push_data(data),
     .push_ready(ready),.push_room(room[19:4]),.reserve(reserve[19:4]),.isolated(iso),
     .pending(pending[19:4]),.addr(addr[19:4]),.fetched(taken),.valid,.bad,.descriptor(desc),
     .consume(pop),.req_valid(req),.req_ready(1'b1),.rsp_valid(rv),.rsp_ready(rr),.rsp(r));
   assign reserve[3:0]=0;assign reserve[23:20]=0;
-  lpu_dist_csr #(.ARM(1)) csr(
+  lpu_dma_control_csr #(.ARM(1)) csr(
     .clk_i(clk),.rst_ni(rst),.awvalid(ci.av),.wvalid(ci.wv),.bready(1'b1),
     .arvalid(ci.rv),.rready(1'b1),.awaddr(ci.wa),.araddr(ci.ra),.wdata(ci.data),.wstrb(ci.strb),
     .awready(co.ar),.wready(co.wr),.bvalid(co.bv),.arready(co.rar),.rvalid(co.rv),
     .bresp(co.b),.rresp(co.r),.rdata(co.data),.isolated('0),.rd_fire('0),.wr_fire('0),
-    .take({4'b0,pop,4'b0}),.dep,.signal_num(sig),.retire_id(sig),.page_free(page),
+    .take({4'b0,pop,4'b0}),.dep,.signal_num(sig),.retire_id(sig),.page_free(page),.page_watch(1'b0),.page_credit,
     .allow,.reject,.offered,.dep_fault,
     .reserve,.push_room(room),.tcm_fault({1'b0,iso,1'b0}),.native_fault('0),.pending,.desc_addr(addr),
     .fetched({4'd0,taken,4'd0}),.completed({4'd0,done,4'd0}),.failed({4'd0,fail,4'd0}),
@@ -96,6 +97,21 @@ module dist_control_tb;
     beat(2,10,1);beat(2,11,1);pop=4;done=4;
     @(negedge clk);pop=0;done=0;
     if(allow[5]||allow[6]||dep_fault)$fatal(1,"duplicate token");
+    @(negedge clk);
+    // page models the manager's registered output; check prior to committing it.
+    for(int n=0;n<16;n++)begin
+      if(!page_credit[0])$fatal(1,"early page stop %d",n);
+      page=1;@(negedge clk);page=0;@(negedge clk);
+    end
+    if(page_credit!==2'b10)$fatal(1,"17th release escaped or B blocked");
+    page=0;repeat(2)@(negedge clk);
+    wr('h4280,1,1);
+    repeat(16)begin
+      beat(2,10,1);beat(2,11,1);
+      if(!allow[6]||reject[6])$fatal(1,"free lost");
+      pop=4;done=4;@(negedge clk);pop=0;done=0;
+    end
+    if(allow[6]||dep_fault||page_credit!=3)$fatal(1,"credit leak");
     wr('h4280,1);
     rd('h2014,8);rd('h2018,1);wr('h4014,'h10000010);
     if(irq)$fatal(1,"sticky IRQ");

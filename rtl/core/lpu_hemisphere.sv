@@ -1,6 +1,6 @@
 // One physical side: local program writes, queue clocks, execution and stream wiring.
 module lpu_hemisphere #(
-    parameter int M=6,localparam int IL=lpu_miu_cfg_pkg::reasm_per_hem(M),
+    parameter int M=6,localparam int IL=lpu_dma_abi_pkg::reasm_per_hem(M),
     parameter integer H = 0,
     parameter integer PACKED_MEM_ROW_BITS = 13,
     parameter integer DMA_TILES=4,
@@ -23,14 +23,14 @@ module lpu_hemisphere #(
     input lpu_program_load_pkg::record_t [IL*7-1:0] region_i,
     input logic [IL-1:0] outer_valid_i,output wire [IL-1:0] outer_ready_o,
     input lpu_program_load_pkg::record_t [IL-1:0] outer_i,
-    input lpu_dist_pkg::native_req_t [19:0] req_i,
-    output lpu_dist_pkg::native_rsp_t [19:0] rsp_o,
-    input lpu_dist_pkg::window_t window_i,input logic window_valid_i,output wire window_ready_o,
-    input logic phase_start_i,input logic [63:0] generation_i,input logic [31:0] phase_i,
+    input lpu_dma_topology_pkg::native_req_t [19:0] req_i,
+    output lpu_dma_topology_pkg::native_rsp_t [19:0] rsp_o,
+    input lpu_dma_topology_pkg::window_t window_i,input logic window_valid_i,output wire window_ready_o,
+    output wire phase_ready_o,input wire phase_permit_i,phase_start_i,input logic [63:0] generation_i,input logic [31:0] phase_i,
     input wire [2*ACTIVE_MEM_COLUMNS-1:0] page_owned_i,page_readable_i,
     output wire [2*ACTIVE_MEM_COLUMNS-1:0] reader_mask_o,reader_enter_o,compute_tail_o,
     output wire native_idle_o,native_fault_o,output wire [39:0] released_o,
-    input lpu_miu_cfg_pkg::qout_t cfg,
+    input lpu_dma_abi_pkg::qout_t cfg,
     input lpu_qctl_pkg::control_t ctl,input lpu_qctl_pkg::load_t load,
     input logic [113:0] sync_i,notify_ready,retired,
     output wire [113:0] active,primed,done,waiting,sync_ready,notify_v,packet,fire,
@@ -76,10 +76,21 @@ module lpu_hemisphere #(
     wire [3327:0] mem_cycle_i=cycles[103:0];
     wire [9:0] mxm_active_i=active[113:104],mxm_enable_i=ce[113:104];
     wire [319:0] mxm_cycle_i=cycles[113:104];
+    wire [103:0] packet_retired,packet_fault;
     if(ENABLE_QCTL)begin:g_qctl
-      lpu_qctl_half #(.H(H)) queues(.clk_i,.rst_ni,.cfg,.ctl,.load,.sync_i,.notify_ready,.retired,
+      // The external one-bit legacy input has no generation or ordinal. It
+      // cannot acknowledge the local packet or advance a second endpoint.
+      lpu_qctl_pkg::feedback_t status;
+      always_comb begin
+        fb=status;
+        for(int b=0;b<2*ACTIVE_MEM_COLUMNS;b++)if(packet_fault[b]&&!fb.error)begin
+          fb.error=1;fb.error_code=8'h48;fb.error_qid=8'(104*H+b);
+        end
+      end
+      lpu_qctl_half #(.H(H)) queues(.clk_i,.rst_ni,.cfg,.ctl,.load,.sync_i,.notify_ready,
+        .retired({10'd0,packet_retired}),
         .active,.ce,.primed,.done,.waiting,.sync_ready,.notify_v,.packet,.fire,.cycles,.wait_tag,.ordinal,
-        .qwrite,.qlast,.qid,.qaddr,.qdata,.wrote,.fb);
+        .qwrite,.qlast,.qid,.qaddr,.qdata,.wrote,.fb(status));
     end else begin:g_no_qctl
       assign {active,ce,waiting,sync_ready,notify_v,packet,fire,cycles,wait_tag,ordinal,wrote,fb}='0;
       assign {primed,done}='1;
@@ -190,7 +201,7 @@ module lpu_hemisphere #(
             wire [DMA_TILES*4-1:0] wt_target;
             wire [3:0] wt_busy,wt_fault;
             lpu_mem_subsystem #(
-                .M(M),
+                .M(M),.H(H),.ENABLE_QCTL(ENABLE_QCTL),
                 .HAS_WRITETAP(1'b0),
         .PACKED_MEM_ROW_BITS(PACKED_MEM_ROW_BITS),
                 .DMA_TILES(DMA_TILES),
@@ -202,12 +213,13 @@ module lpu_hemisphere #(
                 .program_reset_i,.run_i,.cycle_i,.mem_cycle_i,.region_i,.bank_valid_i,.bank_ready_o,
                 .req_i,.rsp_o,.window_i,.window_valid_i,.window_ready_o,
                 .page_owned_i,.page_readable_i,.reader_mask_o,.reader_enter_o,.compute_tail_o,
-                .phase_start_i,.generation_i,.phase_i,.native_idle_o,.native_fault_o,.released_o,
+                .phase_ready_o,.phase_permit_i,.phase_start_i,.generation_i,.phase_i,.native_idle_o,.native_fault_o,.released_o,
                 .wt_cmd_valid_i(wt_cmd_valid),.wt_cmd_i(wt_cmd),.wt_valid_i(wt_valid),.wt_data_i(wt_data),
                 .wt_target_i(wt_target),.wt_sample_valid_o(wt_sample),.wt_foreign_cmd_o(wt_foreign),
                 .wt_busy_o(wt_busy),.wt_fault_o(wt_fault),
                 .clk_i,.rst_ni,
                 .qctl_active_i(mem_active_i),
+                .cfg,.packet(packet[103:0]),.ordinal(ordinal[103:0]),.packet_retired,.packet_fault,
                 .qctl_scheduler_enable_i(mem_enable_i),
 
                 .local_issue_valid_o(local_mem_issue_valid_o),

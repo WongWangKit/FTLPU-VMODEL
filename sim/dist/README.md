@@ -1,3 +1,22 @@
+# 分布式 AXI｜本轮产品审核入口
+
+基线 main f81b97edfb5d07eeafb803cd8dc6e85e7450b7ed。产品路径只认 rtl/filelist_product.f。
+单时钟、四 I、十六 D、四 P；外部 miu_ctrl_i/o、miu_events_o、miu_isolated_o、miu_i*、MIU_MAX_BURST_BEATS 等名称为兼容 ABI，不存在 MIU 交换器或回退开关。
+模块映射见工作区 learn/axi_sr_20261213/v34/results/closure01/plan.md。I 侧仍在 ICU。
+本轮以 [Native](NATIVE.md)、[QCTL](QCTL.md)、[断言迁移](MIGRATION.md) 及同工作区 v34/CLOSURE.md 为准。
+
+* 新增按 Bank Group 寄存授权，不以 Native idle 单独判阶段可切换。两侧均无旧债才允许开始；旧窗口须先归还或定向撤销，预装未来窗不计旧债。
+* 权重页释放的第 24/25 号源只用于描述符依赖。成功释放前检查本槽已预留及寄存中脉冲，满时自动释放保留 watch，手动释放返回 SLVERR。错误页回收无成功事件。独立时基的权重期限不随阶段起点移动。
+* Peer 预留在 IDLE→ISSUE/REPORT，不能以描述符出队时刻代替。禁用 QCTL 时不对 D 施加该路信用。TCM 错包不信任原 signal 或 dep。
+* 远端整包 Store 回程和 TX64 相加仍有容量瓶颈。新版把 W 释放和当拍合法返回计入下一包，不更改容量、不在 AXI 背压中撤回负载。
+* 复现从工作区 learn/axi_sr_20261213/v34 运行 `python -B regress.py units NEW_UNITS` 和 `python -B regress.py core NEW_CORE`，均经共享准入、缓存锁。QCTL 独立产品测试另见 QCTL.md。
+
+* 新增真实 MEM/SRF 可选 WriteTap 的保持、转发和长命令测试：`python -B sim/dist/run.py D:/LPU-scratch/NEW_CELLS cells --tiles 4`，T2 取 2。Peer 最终迟到测试对两端、两 lane 分别强制出现反压，逐拍检查发送数据。完整物理时点见 [审核报告](../../../../learn/axi_sr_20261213/v34/CLOSURE.md)。
+
+---
+
+以下为 **f81b97e 形成时的历史记录**。其中集中授权、外部同步包执行器等描述不再代表当前产品。
+
 # 分布式 AXI v3.4｜产品审核入口
 
 这是固定接线的唯一产品实现。审核对象为未暂存工作树；设计目标见用户方案 §5.1–5.4。此处只记录行为仿真和静态绑定，不代表综合、时序收敛或 §5.5 性能验收。

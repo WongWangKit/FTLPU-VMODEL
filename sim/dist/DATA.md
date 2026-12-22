@@ -2,7 +2,9 @@
 
 ## 产品接线
 
-`rtl/filelist_product.f` → `lpu_top.u_data` → `lpu_dist_data.g_port[0..15].port_i`。D0..7 在东侧，D8..15 在西侧，各侧依次绑定 SR24..29、18、19。描述符的 hem、stream 必须等于本口接线。T=4 时 V=32，T=2 时 V=16。AXI 地址为字节，片内地址为向量行。D 不借用 I/P 的引脚、ID 或缓冲。
+f81b97e 后的增量：见 [审核入口](README.md) 的 PAGE_FREE 准入和 TX 信用说明。下文旧实测账本保留为前态，不能代替本轮测试。
+
+`rtl/filelist_product.f` → `lpu_top.u_data` → `lpu_dma_data_ports.g_port[0..15].port_i`。D0..7 在东侧，D8..15 在西侧，各侧依次绑定 SR24..29、18、19。描述符的 hem、stream 必须等于本口接线。T=4 时 V=32，T=2 时 V=16。AXI 地址为字节，片内地址为向量行。D 不借用 I/P 的引脚、ID 或缓冲。
 
 - 每口两个 Load 上下文，按描述符顺序预取，统一 O_R=24（可选 32/48）的空闲 ID 表、128 个 256b RX 槽；一个并行 Store 上下文，64 个总线拍预留和 O_W=16（可选 8/32）个 B 信用。每口四格按序退休记录，读写分别完工；无罚拍复装 AR，AW 和 W 可独立握手，B 单独回收。首拍或末拍半向量单独屏蔽。地址计算加宽；连续按 32 拍、4 KiB 切包，非连续每向量一笔。T=2 仅发送对应半拍 WSTRB；读可能覆盖同一总线拍内的另一半，外部 DDR 权限需按 32 B 拍覆盖。
 - D-Desc 沿用 `d_desc_t`。DIRECT_LOAD/STORE 接受正 row_step，count 在 [1,ROWS]，地址按 V 对齐；多向量步长必须为 V 的正倍数。INDEXED_LOAD 先取 ext[63:0] 所在拍，按字节偏移读 u32；索引地址 4 B 对齐且 <2^42，0<ext[95:64]<2^31，count<=512/V，stride=V，ext[255:96] 必须为 0。数据源地址是 addr+512*index。静态已解析的索引应在上游转成 DIRECT_LOAD，不改变依赖。

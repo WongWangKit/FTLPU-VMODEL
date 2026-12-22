@@ -1,5 +1,5 @@
 module lpu_top #(
-    parameter bit ENABLE_SOC_ARM_CTRL=lpu_miu_cfg_pkg::ENABLE_SOC_ARM_CTRL,
+    parameter bit ENABLE_SOC_ARM_CTRL=lpu_dma_abi_pkg::ENABLE_SOC_ARM_CTRL,
     localparam int M=6,NI=4,
 	// 0 selects the native target depth. Explicit smaller simulation depths
 	// remain possible without changing packed instruction geometry.
@@ -23,7 +23,8 @@ module lpu_top #(
 	parameter bit ENABLE_QCTL = PRODUCT_PROFILE,
 	parameter bit ENABLE_STATIC_WEIGHTS = PRODUCT_PROFILE,
 	parameter bit ENABLE_SXM_VXM_EXECUTION = 1'b1,
-    parameter integer QCTL_QUEUE_COUNT = 228
+    parameter integer QCTL_QUEUE_COUNT = 228,
+    parameter bit ENABLE_I_REARM_PUSH = 1'b0
 ) (
 
     // Static VXM LUT broadcast; sampled on clk_i, independent of the issue calendar.
@@ -39,24 +40,24 @@ module lpu_top #(
     input wire [49:0] lut_write_log_i,
 	input logic clk_i,
 	input logic rst_ni,
-    input lpu_miu_cfg_pkg::lite_in_t miu_ctrl_i, output lpu_miu_cfg_pkg::lite_out_t miu_ctrl_o,
+    input lpu_dma_abi_pkg::lite_in_t miu_ctrl_i, output lpu_dma_abi_pkg::lite_out_t miu_ctrl_o,
     // Four read-only instruction links and sixteen full duplex data links.
-    input wire [3:0] i_arready_i,i_rvalid_i,input lpu_miu_cfg_pkg::r_t i_r_i[4],
-    output wire [3:0] i_arvalid_o,i_rready_o,output lpu_miu_cfg_pkg::ax_t i_ar_o[4],
-    input lpu_miu_cfg_pkg::mc_in_t d_axi_i[16],output lpu_miu_cfg_pkg::mc_out_t d_axi_o[16],
+    input wire [3:0] i_arready_i,i_rvalid_i,input lpu_dma_abi_pkg::r_t i_r_i[4],
+    output wire [3:0] i_arvalid_o,i_rready_o,output lpu_dma_abi_pkg::ax_t i_ar_o[4],
+    input lpu_dma_abi_pkg::mc_in_t d_axi_i[16],output lpu_dma_abi_pkg::mc_out_t d_axi_o[16],
     output wire [19:0] miu_isolated_o,output wire [63:0] miu_events_o,output wire miu_irq_o,
     // Ordered descriptor TCM interfaces: I, D, P. No payload may use TCM.
-    output wire [2:0] tcm_req_o,tcm_rready_o,output lpu_miu_cfg_pkg::rd_req_t tcm_addr_o[3],
-    input wire [2:0] tcm_ready_i,tcm_rvalid_i,input lpu_miu_cfg_pkg::rd_rsp_t tcm_rsp_i[3],
+    output wire [2:0] tcm_req_o,tcm_rready_o,output lpu_dma_abi_pkg::rd_req_t tcm_addr_o[3],
+    input wire [2:0] tcm_ready_i,tcm_rvalid_i,input lpu_dma_abi_pkg::rd_rsp_t tcm_rsp_i[3],
     // Direct Push: I, East D, West D, East P, West P.
     input wire [4:0] push_valid_i,input wire [4:0][2:0] push_lane_i,
     input wire [4:0][255:0] push_data_i,output wire [4:0] push_ready_o,
-    input lpu_dist_pkg::window_t window_i[2],input wire [1:0] window_valid_i,
+    input lpu_dma_topology_pkg::window_t window_i[2],input wire [1:0] window_valid_i,
     output wire [1:0] window_ready_o,native_idle_o,native_fault_o,
     output wire [1:0][39:0] released_o,
     input wire phase_start_i,input wire [63:0] generation_i,input wire [31:0] phase_i,
     output wire [NI-1:0] miu_icmd_o,miu_iwrite_o,miu_ifail_o,
-    output lpu_miu_cfg_pkg::i_desc_t miu_imeta_o[NI],
+    output lpu_dma_abi_pkg::i_desc_t miu_imeta_o[NI],
     output wire [NI-1:0][16:0] miu_iaddr_o,output wire [NI-1:0][1:0] miu_icount_o,
     output wire [NI-1:0][255:0] miu_iwords_o,
     output wire [1:0] page_free_o,
@@ -125,13 +126,18 @@ module lpu_top #(
 	logic [4*32-1:0] local_mxm_compute_issue_cycle;
 
     localparam W=T*64,BG_BANKS=4*ACTIVE_MEM_COLUMNS;
-    import lpu_dist_pkg::*;
+    import lpu_dma_topology_pkg::*;
     wire fabric_ready;
     localparam integer NATIVE_MEM_ROWS = MEM_DEPTH_ROWS==0 ? lpu_pkg::bank_rows_for_tiles(T) : MEM_DEPTH_ROWS;
     wire [23:0] pending,fetched,desc_valid,desc_bad,take,completed,failed,reserve,push_room;
     wire [23:0][63:0] desc_addr;
     wire [23:0][7:0] complete_id,dep,signal_num;
-    wire [23:0] allow,reject;
+    wire [23:0] allow,reject,dep_allow,qcredit,qreserve;
+    wire [3:0] peer_start;
+    wire [1:0] phase_ready,page_credit;
+    wire page_watch,qroute_idle;
+    assign allow=dep_allow&qcredit;
+    assign qreserve={peer_start,take[19:0]}&~desc_bad;
     wire [63:0] offered;
     wire dep_fault;
     wire [23:0] complete_valid,complete_failed;
@@ -148,7 +154,7 @@ module lpu_top #(
     wire [BG_BANKS-1:0] inflight=peer_tail|compute_tail;
     always_ff @(posedge clk_i or negedge rst_ni)
       if(!rst_ni)peer_tail<=0;else peer_tail<=external_claim;
-    lpu_miu_cfg_pkg::d_desc_t ddesc[16];
+    lpu_dma_abi_pkg::d_desc_t ddesc[16];
     native_req_t ld[16],st[16];
     native_rsp_t ld_rsp[16],st_rsp[16];
     native_req_t [19:0] native_req[2];
@@ -165,11 +171,11 @@ module lpu_top #(
     wire [3:0][95:0] qdata;
     lpu_program_load_pkg::ack_t [NI-1:0][8:0] i_ack;
     logic [63:0] events_set;
-    lpu_miu_cfg_pkg::qout_t mq;lpu_miu_cfg_pkg::qin_t qfb;
+    lpu_dma_abi_pkg::qout_t mq;lpu_dma_abi_pkg::qin_t qfb;
     import lpu_program_load_pkg::*;
     localparam int IL=NI/2;
     wire [NI-1:0] cmd_valid,cmd_bad,consume,i_completed,i_failed,i_av,i_ar,i_rv,i_rr;
-    lpu_miu_cfg_pkg::rd_req_t i_a[NI];lpu_miu_cfg_pkg::rd_rsp_t i_r[NI];
+    lpu_dma_abi_pkg::rd_req_t i_a[NI];lpu_dma_abi_pkg::rd_rsp_t i_r[NI];
     wire [NI-1:0][63:0] i_signals;
     wire [NI-1:0] rec_valid,rec_ready,chain_idle,route_fault,outer_valid,outer_ready;
     wire [IL-1:0] vx_valid,vx_ready;
@@ -190,7 +196,7 @@ module lpu_top #(
     end
     // A manually run or previously consumed epoch cannot restart at cycle 0.
     logic qctl_epoch_used;
-    lpu_miu_cfg_pkg::qout_t qcfg;
+    lpu_dma_abi_pkg::qout_t qcfg;
     always_comb begin
       qcfg=mq;
       qcfg.run=program_running_o||mq.run;
@@ -223,13 +229,14 @@ module lpu_top #(
       assign miu_iwords_o[l]={128'b0,records[l].data};assign miu_iaddr_o[l]=records[l].addr;
       assign miu_icount_o[l]=2'(miu_iwrite_o[l]);
     end
-    lpu_dist_csr #(.ARM(ENABLE_SOC_ARM_CTRL)) u_ctrl(
+    lpu_dma_control_csr #(.ARM(ENABLE_SOC_ARM_CTRL),.ENABLE_I_REARM_PUSH(ENABLE_I_REARM_PUSH)) u_ctrl(
       .clk_i,.rst_ni,.awvalid(miu_ctrl_i.av),.wvalid(miu_ctrl_i.wv),.bready(miu_ctrl_i.br),
       .arvalid(miu_ctrl_i.rv),.rready(miu_ctrl_i.rr),.awaddr(miu_ctrl_i.wa),.araddr(miu_ctrl_i.ra),
       .wdata(miu_ctrl_i.data),.wstrb(miu_ctrl_i.strb),.awready(miu_ctrl_o.ar),.wready(miu_ctrl_o.wr),
       .bvalid(miu_ctrl_o.bv),.arready(miu_ctrl_o.rar),.rvalid(miu_ctrl_o.rv),
       .bresp(miu_ctrl_o.b),.rresp(miu_ctrl_o.r),.rdata(miu_ctrl_o.data),
-      .take,.dep,.signal_num,.retire_id(complete_id),.page_free(page_free_o),.allow,.reject,.offered,.dep_fault,
+      .take(qreserve),.dep,.signal_num,.retire_id(complete_id),
+      .page_free(page_free_o),.page_credit,.page_watch,.allow(dep_allow),.reject,.offered,.dep_fault,
       .isolated(miu_isolated_o),.rd_fire,.wr_fire,.reserve,.push_room,.pending,.desc_addr,.fetched,.completed,.failed,
       .tcm_fault,.native_fault(native_fault_o),.wx,.wwa,.wra,.wwd,.wwbad,.wrbad,.wrd,
       .first_fault,.start_ready,.prog_running(program_running_o),.prog_done,.prog_quiet,
@@ -241,7 +248,7 @@ module lpu_top #(
       if(j==0)assign di=words;
       if(j==1)assign dd=words;
       if(j==2)assign dp=words;
-      lpu_dist_fetch #(.N(N),.BEATS(L),.PORTS(K)) u_fetch(
+      lpu_dma_descriptor_ingress #(.N(N),.BEATS(L),.PORTS(K)) u_fetch(
         .clk_i,.rst_ni,.push_valid(push_valid_i[A+:K]),.push_ready(push_ready_o[A+:K]),
         .push_lane(push_lane_i[A+:K]),.push_data(push_data_i[A+:K]),
         .reserve(reserve[B+:N]),.push_room(push_room[B+:N]),.isolated(tcm_fault[j]),
@@ -255,7 +262,7 @@ module lpu_top #(
     assign miu_isolated_o[3:0]=i_isolated|wrong_id;
     assign wr_fire[3:0]=0;
     for(genvar i=0;i<4;i++)begin:g_instruction
-      assign miu_imeta_o[i]=lpu_miu_cfg_pkg::i_desc_t'(di[i]);
+      assign miu_imeta_o[i]=lpu_dma_abi_pkg::i_desc_t'(di[i]);
       // A poisoned segment cannot produce the event a later command awaits.
       // Drain that command as a failed CQ entry without taking a dependency
       // token. Keep output credit checks and preserve its original signal ID.
@@ -273,7 +280,7 @@ module lpu_top #(
     end
     for(genvar j=0;j<16;j++)begin:g_data
       localparam int H=j/8,L=j%8;
-      assign ddesc[j]=lpu_miu_cfg_pkg::d_desc_t'(dd[j]);
+      assign ddesc[j]=lpu_dma_abi_pkg::d_desc_t'(dd[j]);
       assign dep[4+j]=ddesc[j].dep_id;assign signal_num[4+j]=ddesc[j].signal_id;
       assign dvalid[j]=desc_valid[j+4]&&(desc_bad[j+4]||allow[j+4]);
       assign native_req[H][L]=ld[j];assign native_req[H][10+L]=st[j];
@@ -281,24 +288,24 @@ module lpu_top #(
       assign rd_fire[j+4]=d_axi_i[j].rvalid&&d_axi_o[j].rready;
       assign wr_fire[j+4]=d_axi_i[j].wready&&d_axi_o[j].wvalid;
     end
-    lpu_dist_data #(.T(T),.F(ACTIVE_MEM_COLUMNS),.ROWS(NATIVE_MEM_ROWS),.ARM(ENABLE_SOC_ARM_CTRL)) u_data(
+    lpu_dma_data_ports #(.T(T),.F(ACTIVE_MEM_COLUMNS),.ROWS(NATIVE_MEM_ROWS),.ARM(ENABLE_SOC_ARM_CTRL)) u_data(
       .clk_i,.rst_ni,.valid(dvalid),.bad(desc_bad[19:4]|reject[19:4]),.desc(ddesc),.take(take[19:4]),
       .completed(completed[19:4]),.failed(failed[19:4]),.isolated(miu_isolated_o[19:4]),.busy(dbusy),
       .signal_id(complete_id[19:4]),.axi_i(d_axi_i),.axi_o(d_axi_o),.ld,.st,.ld_rsp,.st_rsp,
       .enabled(ENABLE_STATIC_WEIGHTS||ENABLE_SOC_ARM_CTRL),.wr(wx),.wa(wwa),.ra(wra),.wd(wwd),
       .wbad(wwbad),.rbad(wrbad),.rd(wrd),.inflight,.external_claim,.protect,.readable,
       .reader_mask(reader_mask|{BG_BANKS{prog_start}}),.reader_enter,
-      .reader_fault(runtime_error||ctrl_fault),.page_free(page_free_o));
+      .reader_fault(runtime_error||ctrl_fault),.page_credit,.page_watch,.page_free(page_free_o));
     for(genvar j=0;j<4;j++)begin:g_peer
       localparam int H=j/2,L=8+j%2;
-      wire lpu_miu_cfg_pkg::p_desc_t d=lpu_miu_cfg_pkg::p_desc_t'(dp[j]);
+      wire lpu_dma_abi_pkg::p_desc_t d=lpu_dma_abi_pkg::p_desc_t'(dp[j]);
       assign dep[20+j]=d.dep_id;assign signal_num[20+j]=d.signal_id;
       wire valid=desc_valid[20+j]&&(desc_bad[20+j]||allow[20+j]);
       assign complete_id[20+j]=desc_bad[20+j]?0:d.signal_id;
       assign take[20+j]=completed[20+j];
-      lpu_dist_peer #(.INDEX(j),.T(T),.F(ACTIVE_MEM_COLUMNS),.ROWS(NATIVE_MEM_ROWS),.ENABLE(ENABLE_PEER)) u_port(
+      lpu_dma_peer_port #(.INDEX(j),.T(T),.F(ACTIVE_MEM_COLUMNS),.ROWS(NATIVE_MEM_ROWS),.ENABLE(ENABLE_PEER)) u_port(
         .clk_i,.rst_ni,.valid,.bad(desc_bad[20+j]||reject[20+j]),.desc(d),.protect,.readable,.claim(pclaim[j]),
-        .done(completed[20+j]),.failed(failed[20+j]),.busy(peer_busy_o[j]),
+        .start_o(peer_start[j]),.done(completed[20+j]),.failed(failed[20+j]),.busy(peer_busy_o[j]),
         .link_drained(peer_link_drained_i[j]),.rx_valid(peer_rx_valid_i[j]),.tx_ready(peer_tx_ready_i[j]),
         .rx_data(peer_rx_data_i[j]),.rx_ready(peer_rx_ready_o[j]),.rx_credit(peer_rx_credit_o[j]),
         .tx_valid(peer_tx_valid_o[j]),.tx_data(peer_tx_data_o[j]),
@@ -369,7 +376,7 @@ module lpu_top #(
             .reader_mask_o(reader_mask[h*2*ACTIVE_MEM_COLUMNS+:2*ACTIVE_MEM_COLUMNS]),
             .reader_enter_o(reader_enter[h*2*ACTIVE_MEM_COLUMNS+:2*ACTIVE_MEM_COLUMNS]),
             .compute_tail_o(compute_tail[h*2*ACTIVE_MEM_COLUMNS+:2*ACTIVE_MEM_COLUMNS]),
-            .phase_start_i,.generation_i,.phase_i,.native_idle_o(native_idle_o[h]),
+            .phase_ready_o(phase_ready[h]),.phase_permit_i(&phase_ready),.phase_start_i,.generation_i,.phase_i,.native_idle_o(native_idle_o[h]),
             .native_fault_o(native_fault_o[h]),.released_o(released_o[h]),
             .cfg(qcfg),.ctl(qctrl),.load(qload),.sync_i,.notify_ready,.retired,
             .active,.primed,.done,.waiting,.sync_ready,.notify_v,.packet,.fire,.wait_tag,.ordinal,
@@ -408,7 +415,7 @@ module lpu_top #(
         );
     end
 
-        assign qfb='{active:228'(qctl_queue_active_o),er:fabric_ready,pr:qctl_partition_ready_o,lr:qctl_load_ready_o,
+        assign qfb='{route_idle:qroute_idle,active:228'(qctl_queue_active_o),er:fabric_ready,pr:qctl_partition_ready_o,lr:qctl_load_ready_o,
           receipt:qctl_receipt_valid_o,primed:qctl_all_primed,done:qctl_all_done,fault:qctl_fault_o,
           tag:qctl_receipt_tag_o,generation:qctl_receipt_generation_o,edge_stamp:qctl_receipt_cycle_o};
         // The four control writers have disjoint queue ownership. A rejected
@@ -417,7 +424,8 @@ module lpu_top #(
         assign qerr=qwrite&~qwrote;
         if(ENABLE_QCTL)begin : gen_qctl
             lpu_qctl_routes #(.BANKS(2*ACTIVE_MEM_COLUMNS),.MXMS(PROGRAM_MXMS_PER_HEMISPHERE)) coordinator(
-              .clk_i,.rst_ni,.cfg(qcfg),.active(qctl_queue_active_o),.phase_mode(1'b1),.receipt_ready(1'b1),
+              .clk_i,.rst_ni,.cfg(qcfg),.active(qctl_queue_active_o),.phase_mode(1'b1),.receipt_ready(mq.receipt_ready),
+              .reserve_valid(qreserve),.reserve_id(signal_num),.credit_ready(qcredit),.route_idle(qroute_idle),
               .complete_valid,.complete_failed,.complete_id,.fb(qstatus),.ctl(qctrl),.load(qload),
               .partition_ready(qctl_partition_ready_o),.load_ready(qctl_load_ready_o),.event_ready(fabric_ready),
               .receipt_valid(qctl_receipt_valid_o),.receipt_generation(qctl_receipt_generation_o),
@@ -425,6 +433,7 @@ module lpu_top #(
               .primed(qctl_all_primed),.done(qctl_all_done),.fault(qctl_fault_o),.fault_code(qctl_fault_code_o),
               .fault_qid(qctl_error_qid));
         end else begin : gen_no_qctl
+            assign qcredit='1;assign qroute_idle=1;
             assign {qctrl,qload,qctl_partition_ready_o,qctl_load_ready_o,fabric_ready,qctl_receipt_valid_o,
               qctl_receipt_tag_o,qctl_receipt_generation_o,qctl_receipt_cycle_o,qctl_fault_o,
               qctl_fault_code_o,qctl_error_qid}='0;
@@ -466,4 +475,56 @@ module lpu_top #(
         );
         assign vxm_fault_o = 1'b0;
     end endgenerate
+
+    // synthesis translate_off
+`ifndef SYNTHESIS
+    // Observation only: the short FFN fixture dedicates group 12 and SR30/31
+    // to Peer during RUN. These taps cannot authorize retirement or re-arm.
+    // In particular, seeing an idle half once is not a completion token.
+    if (T==4 && ACTIVE_MEM_COLUMNS==52 && ENABLE_PEER && ENABLE_SXM_VXM_EXECUTION) begin : g_done_shadow
+        wire [1:0] half_clear, half_done, outside_profile, d_pending;
+        wire shared_busy = vxm_busy || (|mem_east_edge_valid_o) || (|mem_west_edge_valid_o) ||
+                           (|vxm_to_mem_east_valid);
+        wire error_seen = ctrl_fault || runtime_error || dep_fault || first_fault.valid ||
+                          (|native_fault_o) || (|tcm_fault) || (|miu_isolated_o) || (|failed);
+        wire eligible = program_running_o && exec_idle && !shared_busy && !error_seen;
+        for (genvar h=0;h<2;h++) begin : side
+            wire [19:0] fire = gen_hemisphere[h].u_half.u_mem_subsystem.u_native_transport.launch;
+            wire [19:0][35:0] live = gen_hemisphere[h].u_half.u_mem_subsystem.u_native_transport.live;
+            wire [103:0] issue = gen_hemisphere[h].u_half.u_mem_subsystem.execution_issue_valid;
+            wire [3327:0] inst = gen_hemisphere[h].u_half.u_mem_subsystem.execution_issue_instruction;
+            wire [4095:0] sr = gen_hemisphere[h].u_half.u_mem_subsystem.sr_valid;
+            wire [12:0] groups = gen_hemisphere[h].u_half.u_mem_subsystem.u_native_mem.mem_group_busy;
+            wire [415:0] commits = gen_hemisphere[h].u_half.u_mem_subsystem.normal_write_committed;
+            wire [103:0] shared_sr;
+            wire [19:0] wrong_bank;
+            for (genvar b=0;b<104;b++)
+                assign shared_sr[b] = issue[b] && inst[32*b+3+:5]>=30;
+            for (genvar l=0;l<20;l++)
+                assign wrong_bank[l] = fire[l] && ((native_req[h][l].bank>=96) != (l%10>=8));
+            assign outside_profile[h] = (|shared_sr) || (|issue[103:96]) || (|wrong_bank);
+            // Include new launches and in-flight KV transfers. This models
+            // physical waves, not AXI completion, page release or Peer CQ.
+            assign d_pending[h] = (|fire[7:0]) || (|fire[17:10]) || (|live[7:0]) || (|live[17:10]);
+            assign half_clear[h] = half_idle[h] && !half_busy[h];
+            assign half_done[h] = half_idle[h] && !d_pending[h] &&
+                !gen_hemisphere[h].u_half.sxm_busy && !(|gen_hemisphere[h].u_half.mxm_execution_busy) &&
+                !gen_hemisphere[h].u_half.edge_execution_busy && !(|gen_hemisphere[h].u_half.launch) &&
+                !(|compute_tail[h*104+:104]) && !(|issue) && !(|groups[11:0]) &&
+                !(|commits[383:0]) && !(|(sr & {128{32'h3fff_ffff}}));
+        end
+        logic unsupported_q;
+        wire unsupported = (|outside_profile) || (|qctl_queue_active_o) || (|qctl_fire) ||
+                           (|mem_east_edge_valid_i) || (|mem_west_edge_valid_i);
+        always_ff @(posedge clk_i or negedge rst_ni)
+            if (!rst_ni) unsupported_q <= 1'b0;
+            else if (prog_reset) unsupported_q <= 1'b0;
+            else if (program_running_o && unsupported) unsupported_q <= 1'b1;
+        wire split_done = eligible && (&half_clear);
+        wire compute_done = eligible && (&half_done) && !unsupported && !unsupported_q;
+        wire load_safe = prog_done && prog_quiet && !program_running_o && !error_seen &&
+                         !prog_start && !prog_reset && !(|qctl_queue_active_o);
+    end
+`endif
+    // synthesis translate_on
 endmodule

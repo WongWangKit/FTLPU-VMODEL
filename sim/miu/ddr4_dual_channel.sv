@@ -1,6 +1,6 @@
 // Cycle service model, not a JEDEC pin model. Each channel grants 8 x 32 B
 // per 5 clocks, shared by reads AND writes. Idle grants expire each edge.
-module ddr4_dual_channel import lpu_miu_cfg_pkg::*; #(parameter int M=6)(
+module ddr4_dual_channel import lpu_dma_abi_pkg::*; #(parameter int M=6)(
   input bit clk,rst_n,input mc_out_t req[M],output mc_in_t rsp[M],
   input logic [M-1:0] inject_unknown,input logic poison,poison_b,input logic [63:0] poison_addr,
   output longint unsigned rbytes,wbytes

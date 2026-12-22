@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ -f "$(dirname "$0")/../sim/legacy/check_frozen.py" ]]; then
+  echo "Legacy direct-host FFN: see sim/legacy/README.md. This is not a distributed AXI test." >&2
+  exit 2
+fi
+
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cmodel_dir=${FTLPU_CMODEL_DIR:-"$repo_dir/../FTLPU-CMODEL"}
 build_dir="$repo_dir/build/smollm2_ffn"

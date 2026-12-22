@@ -19,8 +19,7 @@ $regressions = @(
   [pscustomobject]@{ Name = 'C2C RX PAIR'; Filelist = 'sim/filelist_c2c_rx_issue_pair.f'; Marker = 'C2C_RX_ISSUE_PAIR TEST_PASS' },
   [pscustomobject]@{ Name = 'C2C RX SRF'; Filelist = 'sim/filelist_c2c_rx_srf_integration.f'; Marker = 'C2C_RX_SRF_INTEGRATION TEST_PASS' },
   [pscustomobject]@{ Name = 'C2C E2E'; Filelist = 'sim/filelist_c2c_srf_peer_e2e.f'; Marker = 'C2C_SRF_PEER_E2E TEST_PASS' },
-  [pscustomobject]@{ Name = 'DMA STORE'; Filelist = 'sim/filelist_dma_store_vector_sink.f'; Marker = 'DMA_STORE_VECTOR_SINK TEST_PASS' },
-  [pscustomobject]@{ Name = 'DMA CONTEXT'; Filelist = 'sim/filelist_dma_store_lane_context.f'; Marker = 'DMA_STORE_LANE_CONTEXT TEST_PASS' }
+  [pscustomobject]@{ Name = 'DMA STORE'; Filelist = 'sim/filelist_dma_store_vector_sink.f'; Marker = 'DMA_STORE_VECTOR_SINK TEST_PASS' }
 )
 
 function Write-ToolOutput {

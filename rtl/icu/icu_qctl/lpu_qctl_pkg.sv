@@ -1,12 +1,20 @@
 package lpu_qctl_pkg;
-    // Statically allocated virtual channels. Each bit is one source's
-    // reliable notification; gen/sequence implied by epoch and FIFO order.
+    // Per-source ordered progress within a configured generation. There are
+    // at most 16 records in any participating endpoint. 31 = absent branch.
+    typedef logic [23:0][4:0] progress_t;
+    function automatic progress_t merge_round(input progress_t a,b);
+        progress_t r;
+        for(int i=0;i<24;i++)r[i]=a[i]<b[i]?a[i]:b[i];
+        return r;
+    endfunction
     typedef struct packed {
         logic [23:0] posted;
+        progress_t serial;
         logic barrier,commit,offer,phase_mode;
         logic [7:0] winner,pivot;
     } control_t;
     typedef struct packed {
+        progress_t delivered,consumed;
         logic all_match,consumes,arrived,nominee_valid,idle,primed;
         logic [7:0] nominee;
         logic error;

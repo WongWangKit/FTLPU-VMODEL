@@ -1,5 +1,7 @@
 # v3.4 基线、归属和产品接口（§5.1–5.2）
 
+> 本文是 07a983f → f81b97e 的历史记录，旧名只用于查档。当前产品读 [审核入口](README.md)。更正：W3 的 182 拍是 Peer 观察窗，46 / 36 是权重请求握手拍而非提交数。baseline.py 现在经 git_inputs.py 读取固定 Git 对象，不用切换分支。
+
 ## 版本与实测分界
 
 - 正式目录：`C:/Users/huazh/Desktop/LPU/lpu_src/FTLPU-VMODEL`

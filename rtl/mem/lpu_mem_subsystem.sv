@@ -1,5 +1,6 @@
 module lpu_mem_subsystem #(
-    parameter int M=6,localparam int IL=lpu_miu_cfg_pkg::reasm_per_hem(M),
+    parameter int H=0,parameter bit ENABLE_QCTL=0,
+    parameter int M=6,localparam int IL=lpu_dma_abi_pkg::reasm_per_hem(M),
 	parameter bit HAS_WRITETAP=0,
 	parameter integer PACKED_MEM_ROW_BITS = 13,
 	parameter integer DMA_TILES = 4,
@@ -22,14 +23,17 @@ module lpu_mem_subsystem #(
     input logic [103:0] bank_valid_i,output wire [103:0] bank_ready_o,
     input lpu_program_load_pkg::record_t [IL*7-1:0] region_i,
     input logic [104*32-1:0] mem_cycle_i,
-    input lpu_dist_pkg::native_req_t [19:0] req_i,
-    output lpu_dist_pkg::native_rsp_t [19:0] rsp_o,
-    input lpu_dist_pkg::window_t window_i,input logic window_valid_i,output wire window_ready_o,
-    input logic phase_start_i,input logic [63:0] generation_i,input logic [31:0] phase_i,
+    input lpu_dma_topology_pkg::native_req_t [19:0] req_i,
+    output lpu_dma_topology_pkg::native_rsp_t [19:0] rsp_o,
+    input lpu_dma_topology_pkg::window_t window_i,input logic window_valid_i,output wire window_ready_o,
+    output wire phase_ready_o,input wire phase_permit_i,phase_start_i,input logic [63:0] generation_i,input logic [31:0] phase_i,
     input wire [2*ACTIVE_COLUMNS-1:0] page_owned_i,page_readable_i,
     output wire [2*ACTIVE_COLUMNS-1:0] reader_mask_o,reader_enter_o,compute_tail_o,
     output wire native_idle_o,native_fault_o,output wire [39:0] released_o,
     input logic rst_ni,
+    input lpu_dma_abi_pkg::qout_t cfg,
+    input wire [103:0] packet,input wire [103:0][31:0] ordinal,
+    output wire [103:0] packet_retired,packet_fault,
 	input logic [lpu_pkg::MEM_BANKS_PER_HEMISPHERE-1:0] qctl_active_i,
 	input logic [lpu_pkg::MEM_BANKS_PER_HEMISPHERE-1:0] qctl_scheduler_enable_i,
 
@@ -76,11 +80,25 @@ module lpu_mem_subsystem #(
     assign frontend_fault_o = (|frontend_fault) || (|mem_fault_o);
 	assign frontend_fault_code_o = (|mem_fault_o) ? 6'd3 :
 		(((|frontend_fault)) ? 6'd2 : 6'd0);
-	assign execution_issue_valid = local_issue_valid_o;
-	assign execution_issue_instruction = local_issue_instruction_o;
+    wire [ACTIVE_BANKS-1:0] packet_lock,transport_busy,packet_issue_fault;
 
     generate
         for(genvar q=0;q<ACTIVE_BANKS;q++)begin:gen_bank
+          wire packet_cmd;
+          wire [31:0] packet_word;
+          if(ENABLE_QCTL)begin:g_transport
+            lpu_qctl_mem_transport #(.QID(104*H+q),.ROWS(DEPTH_ROWS)) packets(
+              .clk_i,.rst_ni,.cfg,.request(packet[q]),.ordinal(ordinal[q]),
+              .issue_ready(!transport_busy[q]&&!local_issue_valid_o[q]),
+              .issue_fault(packet_issue_fault[q]),.issue_valid(packet_cmd),
+              .instruction(packet_word),.reserved(packet_lock[q]),
+              .retired(packet_retired[q]),.fault(packet_fault[q]));
+          end else assign {packet_cmd,packet_word,packet_lock[q],packet_retired[q],packet_fault[q]}='0;
+          // CE stalls the compute context. A previous Native owner may
+          // finish its grant; no new owner can pass the reservation.
+          wire admit=packet_cmd&&!transport_busy[q]&&!local_issue_valid_o[q];
+          assign execution_issue_valid[q]=admit||local_issue_valid_o[q];
+          assign execution_issue_instruction[q*32+:32]=admit?packet_word:local_issue_instruction_o[q*32+:32];
           wire record_t r=region_i[7*(q%IL)+q/16];
           wire lr,pr;
           assign bank_ready_o[q]=frontend_fault[q]||(r.prime?pr:lr);
@@ -99,6 +117,7 @@ module lpu_mem_subsystem #(
 		// Reduced physical profiles do not instantiate phantom instruction RAMs.
 		// Their global IDs remain reserved and Program Load rejects them above.
 		for(genvar q = ACTIVE_BANKS; q < QUEUE_COUNT; q++)begin : gen_inactive_bank
+            assign {execution_issue_valid[q],execution_issue_instruction[q*32+:32],packet_retired[q],packet_fault[q]}='0;
             assign bank_ready_o[q]=0;
 			assign frontend_ready[q] = 1'b1;
 			assign frontend_idle[q] = 1'b1;
@@ -123,10 +142,10 @@ module lpu_mem_subsystem #(
     wire [ACTIVE_BANKS-1:0][31:0] wave_inst;
     logic [ACTIVE_BANKS*32-1:0] bank_inst;
     wire [ACTIVE_BANKS-1:0] reserved;
-    lpu_dist_native #(.T(T),.F(ACTIVE_COLUMNS)) u_native_transport(
+    lpu_dma_native_transport #(.T(T),.F(ACTIVE_COLUMNS)) u_native_transport(
       .clk_i,.rst_ni,.req_i,.rsp_o,.window_i,.window_valid_i,.window_ready_o,
-      .phase_start_i,.generation_i,.phase_i,.idle_o(native_idle_o),.fault_o(native_fault_o),.released_o,
-      .reserved_i(reserved),.committed(normal_write_committed),.bank_fault(native_bank_fault),
+      .phase_ready_o,.phase_permit_i,.phase_start_i,.generation_i,.phase_i,.idle_o(native_idle_o),.fault_o(native_fault_o),.released_o,
+      .reserved_i(reserved),.bank_busy_o(transport_busy),.committed(normal_write_committed),.bank_fault(native_bank_fault),
       .east_v(ev),.east_d(ed),.collision(conflict_o),.cmd_v(wave_cmd),.cmd(wave_inst),
       .west_v(wave_valid),.west_d(wave_data));
     wire [ACTIVE_BANKS-1:0] bank_valid,bank_clash,denied;
@@ -144,8 +163,10 @@ module lpu_mem_subsystem #(
       if(HAS_WRITETAP && WG<4)assign wt=wt_cmd_valid_i[Q];
       else assign wt=0;
       assign denied[k]=page_owned_i[k]&&(wt || (execution_issue_valid[k]&&(!page_readable_i[k]||!read_op)));
+      assign packet_issue_fault[k]=native_bank_fault[k]||denied[k]||bank_clash[k]||
+        (packet_lock[k]&&local_issue_valid_o[k]);
       assign reader_enter_o[k]=execution_issue_valid[k]&&read_op&&!denied[k]&&!bank_clash[k];
-      assign compute_tail_o[k]=(|tail)||execution_issue_valid[k]||wt;
+      assign compute_tail_o[k]=(|tail)||execution_issue_valid[k]||wt||packet_lock[k]||(ENABLE_QCTL&&packet[k]);
       assign reader_mask_o[k]=compute_tail_o[k] || (run_i&&!frontend_idle[k]);
       always_ff @(posedge clk_i or negedge rst_ni)
         if(!rst_ni)tail<='0;

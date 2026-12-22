@@ -1,6 +1,6 @@
 // Per-chain ordered I-AXI reader. All requests on one physical port use one
 // ID. Tags here identify the image, not the port or the external AXI ID.
-module lpu_program_read_burst import lpu_miu_cfg_pkg::*; #(
+module lpu_program_read_burst import lpu_dma_abi_pkg::*; #(
   parameter int OUTSTANDING=8, RX=128
 )(
   input logic clk_i,rst_ni,abort_i,

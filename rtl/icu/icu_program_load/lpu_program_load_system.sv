@@ -1,6 +1,6 @@
 // Each I-ring owns one ordered byte path. END closes only that lane; global
 // completion also waits for the CSR's ring CQ and every physical relay.
-module lpu_program_load_system import lpu_miu_cfg_pkg::*, lpu_program_load_pkg::*; #(
+module lpu_program_load_system import lpu_dma_abi_pkg::*, lpu_program_load_pkg::*; #(
   parameter int M=6,F=52,MXMS=2,MEM_DEPTH=131072,MXM_DEPTH=65536,SXM_DEPTH=1024,VXM_DEPTH=1536,
   parameter int OUTSTANDING=8,RX=128,
   parameter bit VECTOR=1,ENABLE_QCTL=1,localparam int NI=ni(M),IL=NI/2

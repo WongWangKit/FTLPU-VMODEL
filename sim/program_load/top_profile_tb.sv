@@ -7,7 +7,7 @@ module top_profile_tb #(parameter int T=2);
   always #5 clk=~clk;
   logic [N-1:0] ev='0;
   logic [N*64-1:0] ed='0;
-  lpu_miu_cfg_pkg::mc_in_t pins[16];for(genvar p=0;p<16;p++)assign pins[p]='0;
+  lpu_dma_abi_pkg::mc_in_t pins[16];for(genvar p=0;p<16;p++)assign pins[p]='0;
   lpu_top #(.PRODUCT_PROFILE(0),.T(T),.ACTIVE_MEM_COLUMNS(4),.MEM_DEPTH_ROWS(32),
             .PROGRAM_MEM_IMEM_DEPTH(16),.PROGRAM_MXM_IMEM_DEPTH(16)) dut
     (.clk_i(clk),.rst_ni(rst_n),.miu_ctrl_i('0),.d_axi_i(pins),.push_valid_i('0),

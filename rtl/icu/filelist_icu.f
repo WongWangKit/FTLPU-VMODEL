@@ -1,6 +1,6 @@
-# Standalone ICU compilation, including its package prerequisites.
+# ICU library. For standalone binding with SoC dependencies use sim/miu/check_historical_roots.py.
 rtl/core/lpu_pkg.sv
-rtl/miu/lpu_miu_cfg_pkg.sv
+rtl/dma_distributed/lpu_dma_abi_pkg.sv
 rtl/icu/icu_program_load/lpu_program_load_pkg.sv
 rtl/mxm/lpu_mxm_config_pkg.sv
 rtl/mxm/lpu_mxm_backend_isa_pkg.sv
@@ -14,6 +14,7 @@ rtl/icu/icu_qctl/lpu_qctl_controller.sv
 rtl/icu/icu_qctl/lpu_qctl_endpoint.sv
 rtl/icu/icu_qctl/lpu_qctl_station.sv
 rtl/icu/icu_qctl/lpu_qctl_half.sv
+rtl/icu/icu_qctl/lpu_qctl_mem_transport.sv
 rtl/icu/icu_qctl/lpu_qctl_routes.sv
 rtl/icu/icu_mem/lpu_mem_local_imem.sv
 rtl/icu/icu_mem/lpu_mem_imem_fetch.sv
